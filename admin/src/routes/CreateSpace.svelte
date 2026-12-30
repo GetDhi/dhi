@@ -392,60 +392,62 @@
           {previewTemplate.description}
         </Dialog.Description>
       </Dialog.Header>
-      <div class="space-y-4">
-        <div class="grid gap-3 sm:grid-cols-3">
-          <div class="rounded-lg border p-3">
-            <p class="text-[11px] uppercase tracking-wide text-muted-foreground">Collections</p>
-            <p class="mt-1 text-lg font-semibold">{previewTemplate.collections.length}</p>
-          </div>
-          <div class="rounded-lg border p-3">
-            <p class="text-[11px] uppercase tracking-wide text-muted-foreground">Sample entries</p>
-            <p class="mt-1 text-lg font-semibold">{previewTemplate.entry_count}</p>
-          </div>
-          <div class="rounded-lg border p-3">
-            <p class="text-[11px] uppercase tracking-wide text-muted-foreground">Navigation</p>
-            <p class="mt-1 text-lg font-semibold">{previewTemplate.navigation.length}</p>
-          </div>
-        </div>
-
-        {#if previewTemplate.sample_routes.length > 0}
-          <div>
-            <p class="mb-2 text-xs font-medium uppercase tracking-wider text-muted-foreground">
-              Sample routes
-            </p>
-            <div class="flex flex-wrap gap-1.5">
-              {#each previewTemplate.sample_routes as route}
-                <Badge variant="outline" class="font-mono text-[10px]">{route}</Badge>
-              {/each}
+      <Dialog.Body>
+        <div class="space-y-4">
+          <div class="grid gap-3 sm:grid-cols-3">
+            <div class="rounded-lg border p-3">
+              <p class="text-[11px] uppercase tracking-wide text-muted-foreground">Collections</p>
+              <p class="mt-1 text-lg font-semibold">{previewTemplate.collections.length}</p>
+            </div>
+            <div class="rounded-lg border p-3">
+              <p class="text-[11px] uppercase tracking-wide text-muted-foreground">Sample entries</p>
+              <p class="mt-1 text-lg font-semibold">{previewTemplate.entry_count}</p>
+            </div>
+            <div class="rounded-lg border p-3">
+              <p class="text-[11px] uppercase tracking-wide text-muted-foreground">Navigation</p>
+              <p class="mt-1 text-lg font-semibold">{previewTemplate.navigation.length}</p>
             </div>
           </div>
-        {/if}
 
-        <div class="space-y-3">
-          <p class="text-xs font-medium text-muted-foreground uppercase tracking-wider">
-            Collections included
-          </p>
-          {#each previewTemplate.collections as col}
-            <div class="rounded-lg border">
-              <div class="flex items-center gap-2 border-b bg-muted/30 px-3 py-2">
-                <Layers3 class="size-3.5 text-muted-foreground" />
-                <span class="text-sm font-medium">{col.label}</span>
-                <span class="text-xs text-muted-foreground">{col.name}</span>
-                <Badge variant="secondary" class="ml-auto text-[10px]">
-                  {col.fields.length} fields
-                </Badge>
-              </div>
-              <div class="flex flex-wrap gap-1.5 p-3">
-                {#each col.fields as field}
-                  <span class="rounded-md bg-muted px-2 py-0.5 text-xs text-muted-foreground">
-                    {field}
-                  </span>
+          {#if previewTemplate.sample_routes.length > 0}
+            <div>
+              <p class="mb-2 text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                Sample routes
+              </p>
+              <div class="flex flex-wrap gap-1.5">
+                {#each previewTemplate.sample_routes as route}
+                  <Badge variant="outline" class="font-mono text-[10px]">{route}</Badge>
                 {/each}
               </div>
             </div>
-          {/each}
+          {/if}
+
+          <div class="space-y-3">
+            <p class="text-xs font-medium text-muted-foreground uppercase tracking-wider">
+              Collections included
+            </p>
+            {#each previewTemplate.collections as col}
+              <div class="rounded-lg border">
+                <div class="flex items-center gap-2 border-b bg-muted/30 px-3 py-2">
+                  <Layers3 class="size-3.5 text-muted-foreground" />
+                  <span class="text-sm font-medium">{col.label}</span>
+                  <span class="text-xs text-muted-foreground">{col.name}</span>
+                  <Badge variant="secondary" class="ml-auto text-[10px]">
+                    {col.fields.length} fields
+                  </Badge>
+                </div>
+                <div class="flex flex-wrap gap-1.5 p-3">
+                  {#each col.fields as field}
+                    <span class="rounded-md bg-muted px-2 py-0.5 text-xs text-muted-foreground">
+                      {field}
+                    </span>
+                  {/each}
+                </div>
+              </div>
+            {/each}
+          </div>
         </div>
-      </div>
+      </Dialog.Body>
       <Dialog.Footer>
         <Button variant="outline" onclick={() => (showPreview = false)}>
           Close

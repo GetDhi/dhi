@@ -313,66 +313,68 @@
         and <code>status</code> are optional.
       </Dialog.Description>
     </Dialog.Header>
-    <div class="space-y-4">
-      {#if !importResult}
-        <div class="space-y-2">
-          <label for="subscriber-import-file" class="text-sm font-medium">CSV file</label>
-          {#key fileInputKey}<Input
-              id="subscriber-import-file"
-              type="file"
-              accept=".csv,text/csv"
-              onchange={handleImportFile}
-              disabled={importing || readingFile}
-            />{/key}
-          <p class="text-xs text-muted-foreground">
-            Status: <code>active</code> (default) or <code>unsubscribed</code>. Existing addresses
-            are updated. Active rows reactivate unsubscribed addresses.
-          </p>
-          {#if readingFile}<p class="text-xs text-muted-foreground" role="status">
-              Reading file…
-            </p>{/if}
-        </div>
-        <div class="flex items-start justify-between gap-4">
-          <div class="space-y-1">
-            <label for="subscriber-welcome" class="text-sm font-medium">Send welcome email</label>
+    <Dialog.Body>
+      <div class="space-y-4">
+        {#if !importResult}
+          <div class="space-y-2">
+            <label for="subscriber-import-file" class="text-sm font-medium">CSV file</label>
+            {#key fileInputKey}<Input
+                id="subscriber-import-file"
+                type="file"
+                accept=".csv,text/csv"
+                onchange={handleImportFile}
+                disabled={importing || readingFile}
+              />{/key}
             <p class="text-xs text-muted-foreground">
-              Send to every active row, including existing subscribers. Leave off for migrated
-              lists.
+              Status: <code>active</code> (default) or <code>unsubscribed</code>. Existing addresses
+              are updated. Active rows reactivate unsubscribed addresses.
             </p>
+            {#if readingFile}<p class="text-xs text-muted-foreground" role="status">
+                Reading file…
+              </p>{/if}
           </div>
-          <Switch.Root
-            id="subscriber-welcome"
-            bind:checked={sendWelcomeOnImport}
-            disabled={importing}
-          />
-        </div>
-      {:else}
-        <div class="space-y-3" role="status">
-          <p class="break-all text-sm font-medium">{importFileName}</p>
-          <p class="text-sm">
-            {importResult.total_rows} rows processed: {importResult.imported} added, {importResult.updated}
-            updated, {importResult.reactivated} reactivated, {importResult.skipped} skipped.
-          </p>
-          {#if importResult.welcome_failed > 0}<p class="text-sm text-destructive">
-              {importResult.welcome_failed} welcome emails could not be sent.
-            </p>{/if}
-          {#if importResult.errors?.length}
-            <div class="max-h-52 space-y-2 overflow-y-auto rounded-md border p-3">
-              {#each importResult.errors as item}
-                <div class="break-words text-sm">
-                  <p class="font-medium">
-                    Row {item.row}{#if item.email}
-                      · {item.email}{/if}
-                  </p>
-                  <p class="text-muted-foreground">{item.error}</p>
-                </div>
-              {/each}
+          <div class="flex items-start justify-between gap-4">
+            <div class="space-y-1">
+              <label for="subscriber-welcome" class="text-sm font-medium">Send welcome email</label>
+              <p class="text-xs text-muted-foreground">
+                Send to every active row, including existing subscribers. Leave off for migrated
+                lists.
+              </p>
             </div>
-          {/if}
-        </div>
-      {/if}
-      {#if importError}<p class="text-sm text-destructive" role="alert">{importError}</p>{/if}
-    </div>
+            <Switch.Root
+              id="subscriber-welcome"
+              bind:checked={sendWelcomeOnImport}
+              disabled={importing}
+            />
+          </div>
+        {:else}
+          <div class="space-y-3" role="status">
+            <p class="break-all text-sm font-medium">{importFileName}</p>
+            <p class="text-sm">
+              {importResult.total_rows} rows processed: {importResult.imported} added, {importResult.updated}
+              updated, {importResult.reactivated} reactivated, {importResult.skipped} skipped.
+            </p>
+            {#if importResult.welcome_failed > 0}<p class="text-sm text-destructive">
+                {importResult.welcome_failed} welcome emails could not be sent.
+              </p>{/if}
+            {#if importResult.errors?.length}
+              <div class="space-y-2 rounded-md border p-3">
+                {#each importResult.errors as item}
+                  <div class="break-words text-sm">
+                    <p class="font-medium">
+                      Row {item.row}{#if item.email}
+                        · {item.email}{/if}
+                    </p>
+                    <p class="text-muted-foreground">{item.error}</p>
+                  </div>
+                {/each}
+              </div>
+            {/if}
+          </div>
+        {/if}
+        {#if importError}<p class="text-sm text-destructive" role="alert">{importError}</p>{/if}
+      </div>
+    </Dialog.Body>
     <Dialog.Footer>
       <Button
         variant="outline"

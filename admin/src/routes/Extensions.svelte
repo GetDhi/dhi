@@ -490,7 +490,6 @@
         <Dialog.Description>{detailsTarget.description}</Dialog.Description>
       </Dialog.Header>
       <form
-        class="min-w-0 space-y-5"
         onsubmit={(event) => {
           event.preventDefault();
           if (!detailsTarget) return;
@@ -499,158 +498,160 @@
             void updateExtension(detailsTarget, detailsTarget.enabled, settingsDraft);
         }}
       >
-        <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
-          <dt class="text-muted-foreground">Version</dt>
-          <dd class="break-words">{detailsTarget.version}</dd>
-          <dt class="text-muted-foreground">Author</dt>
-          <dd class="break-words">{detailsTarget.author || "—"}</dd>
-          {#if detailsTarget.installed}
-            <dt class="text-muted-foreground">Status</dt>
-            <dd>{detailsTarget.enabled ? "Enabled" : "Disabled"}</dd>
-            <dt class="text-muted-foreground">Installed</dt>
-            <dd>{formatDateTime(detailsTarget.installed_at)}</dd>
-            {#if detailsTarget.installed_version !== detailsTarget.version}
-              <dt class="text-muted-foreground">Version at install</dt>
-              <dd>{detailsTarget.installed_version}</dd>
+        <Dialog.Body>
+          <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">
+            <dt class="text-muted-foreground">Version</dt>
+            <dd class="break-words">{detailsTarget.version}</dd>
+            <dt class="text-muted-foreground">Author</dt>
+            <dd class="break-words">{detailsTarget.author || "—"}</dd>
+            {#if detailsTarget.installed}
+              <dt class="text-muted-foreground">Status</dt>
+              <dd>{detailsTarget.enabled ? "Enabled" : "Disabled"}</dd>
+              <dt class="text-muted-foreground">Installed</dt>
+              <dd>{formatDateTime(detailsTarget.installed_at)}</dd>
+              {#if detailsTarget.installed_version !== detailsTarget.version}
+                <dt class="text-muted-foreground">Version at install</dt>
+                <dd>{detailsTarget.installed_version}</dd>
+              {/if}
             {/if}
-          {/if}
-        </dl>
-        <section class="space-y-3 border-t pt-4" aria-label="Contributions">
-          {#each detailsTarget.field_types ?? [] as field (field.key)}
-            <div>
-              <h3 class="text-sm font-medium">
-                {field.name} <span class="font-normal text-muted-foreground">· Field</span>
-              </h3>
-              <p class="text-sm text-muted-foreground">{field.description}</p>
-            </div>
-          {/each}
-          {#each detailsTarget.node_types ?? [] as node (node.key)}
-            <div class="space-y-2">
-              <div class="flex flex-wrap items-center gap-2">
+          </dl>
+          <section class="space-y-3 border-t pt-4" aria-label="Contributions">
+            {#each detailsTarget.field_types ?? [] as field (field.key)}
+              <div>
                 <h3 class="text-sm font-medium">
-                  {node.editor_label || node.name}
-                  <span class="font-normal text-muted-foreground">· Block</span>
+                  {field.name} <span class="font-normal text-muted-foreground">· Field</span>
                 </h3>
-                <Badge
-                  variant={extensionSupportLevelBadgeVariant(extensionNodeSupportLevel(node))}
-                  class="text-xs"
-                >
-                  {extensionNodeSupportLabel(extensionNodeSupportLevel(node))}
-                </Badge>
-              </div>
-              <p class="text-sm text-muted-foreground">{node.description}</p>
-              <details class="text-xs">
-                <summary class="cursor-pointer text-muted-foreground">Support details</summary>
-                <div class="mt-3 space-y-3">
-                  {#each supportSurfaceGroups as group}
-                    <div class="space-y-1.5">
-                      <p class="font-medium">{group.label}</p>
-                      <div class="flex flex-wrap gap-1.5">
-                        {#each group.surfaces as surface}
-                          <Badge
-                            variant={extensionSupportModeBadgeVariant(
-                              extensionNodeSupportMode(node, surface.key),
-                            )}
-                            class="text-xs"
-                          >
-                            {surface.label}: {extensionNodeSupportModeLabel(
-                              extensionNodeSupportMode(node, surface.key),
-                            )}
-                          </Badge>
-                        {/each}
-                      </div>
-                    </div>
-                  {/each}
-                </div>
-              </details>
-            </div>
-          {/each}
-          {#each detailsTarget.action_types ?? [] as action (action.key)}
-            <div>
-              <h3 class="text-sm font-medium">
-                {action.name}
-                <span class="font-normal text-muted-foreground">· Automation action</span>
-              </h3>
-              <p class="text-sm text-muted-foreground">{action.description}</p>
-            </div>
-          {/each}
-        </section>
-        {#if detailsTarget.settings_fields?.length && (detailsTarget.installed || canManage)}
-          <fieldset
-            disabled={!canManage || busy[detailsTarget.key]}
-            class="min-w-0 space-y-4 border-t pt-4"
-          >
-            <legend class="sr-only">Extension settings</legend>
-            {#each detailsTarget.settings_fields as setting (setting.key)}
-              {@const id = `extension-setting-${setting.key}`}
-              <div class="space-y-1.5">
-                <label for={id} class="text-sm font-medium">
-                  {setting.label}{setting.required ? " *" : ""}
-                </label>
-                {#if setting.type === "boolean"}
-                  <Switch.Root
-                    {id}
-                    checked={settingsDraft[setting.key] === true}
-                    disabled={!canManage || busy[detailsTarget.key]}
-                    aria-describedby={setting.description ? `${id}-help` : undefined}
-                    onCheckedChange={(value) => (settingsDraft[setting.key] = value)}
-                  />
-                {:else if setting.type === "select"}
-                  <select
-                    {id}
-                    class="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
-                    required={setting.required}
-                    aria-describedby={setting.description ? `${id}-help` : undefined}
-                    value={String(settingsDraft[setting.key] ?? "")}
-                    onchange={(event) => (settingsDraft[setting.key] = event.currentTarget.value)}
-                  >
-                    <option value="">Choose…</option>
-                    {#each setting.options ?? [] as option}<option value={option}>
-                        {option}
-                      </option>{/each}
-                  </select>
-                {:else if setting.type === "textarea"}
-                  <textarea
-                    {id}
-                    class="min-h-24 w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    rows="4"
-                    placeholder={setting.placeholder ?? ""}
-                    required={setting.required}
-                    aria-describedby={setting.description ? `${id}-help` : undefined}
-                    value={String(settingsDraft[setting.key] ?? "")}
-                    oninput={(event) => (settingsDraft[setting.key] = event.currentTarget.value)}
-                  ></textarea>
-                {:else}
-                  <Input
-                    {id}
-                    type={setting.secret
-                      ? "password"
-                      : setting.type === "number"
-                        ? "number"
-                        : "text"}
-                    step={setting.type === "number" ? "any" : undefined}
-                    placeholder={setting.placeholder ?? ""}
-                    required={setting.required}
-                    autocomplete={setting.secret ? "new-password" : "off"}
-                    aria-describedby={setting.description ? `${id}-help` : undefined}
-                    value={String(settingsDraft[setting.key] ?? "")}
-                    oninput={(event) =>
-                      (settingsDraft[setting.key] =
-                        setting.type === "number"
-                          ? event.currentTarget.value === ""
-                            ? null
-                            : Number(event.currentTarget.value)
-                          : event.currentTarget.value)}
-                  />
-                {/if}
-                {#if setting.description}<p id={`${id}-help`} class="text-xs text-muted-foreground">
-                    {setting.description}
-                  </p>{/if}
+                <p class="text-sm text-muted-foreground">{field.description}</p>
               </div>
             {/each}
-          </fieldset>
-        {/if}
-        {#if settingsError}<p role="alert" class="text-sm text-destructive">{settingsError}</p>{/if}
+            {#each detailsTarget.node_types ?? [] as node (node.key)}
+              <div class="space-y-2">
+                <div class="flex flex-wrap items-center gap-2">
+                  <h3 class="text-sm font-medium">
+                    {node.editor_label || node.name}
+                    <span class="font-normal text-muted-foreground">· Block</span>
+                  </h3>
+                  <Badge
+                    variant={extensionSupportLevelBadgeVariant(extensionNodeSupportLevel(node))}
+                    class="text-xs"
+                  >
+                    {extensionNodeSupportLabel(extensionNodeSupportLevel(node))}
+                  </Badge>
+                </div>
+                <p class="text-sm text-muted-foreground">{node.description}</p>
+                <details class="text-xs">
+                  <summary class="cursor-pointer text-muted-foreground">Support details</summary>
+                  <div class="mt-3 space-y-3">
+                    {#each supportSurfaceGroups as group}
+                      <div class="space-y-1.5">
+                        <p class="font-medium">{group.label}</p>
+                        <div class="flex flex-wrap gap-1.5">
+                          {#each group.surfaces as surface}
+                            <Badge
+                              variant={extensionSupportModeBadgeVariant(
+                                extensionNodeSupportMode(node, surface.key),
+                              )}
+                              class="text-xs"
+                            >
+                              {surface.label}: {extensionNodeSupportModeLabel(
+                                extensionNodeSupportMode(node, surface.key),
+                              )}
+                            </Badge>
+                          {/each}
+                        </div>
+                      </div>
+                    {/each}
+                  </div>
+                </details>
+              </div>
+            {/each}
+            {#each detailsTarget.action_types ?? [] as action (action.key)}
+              <div>
+                <h3 class="text-sm font-medium">
+                  {action.name}
+                  <span class="font-normal text-muted-foreground">· Automation action</span>
+                </h3>
+                <p class="text-sm text-muted-foreground">{action.description}</p>
+              </div>
+            {/each}
+          </section>
+          {#if detailsTarget.settings_fields?.length && (detailsTarget.installed || canManage)}
+            <fieldset
+              disabled={!canManage || busy[detailsTarget.key]}
+              class="min-w-0 space-y-4 border-t pt-4"
+            >
+              <legend class="sr-only">Extension settings</legend>
+              {#each detailsTarget.settings_fields as setting (setting.key)}
+                {@const id = `extension-setting-${setting.key}`}
+                <div class="space-y-1.5">
+                  <label for={id} class="text-sm font-medium">
+                    {setting.label}{setting.required ? " *" : ""}
+                  </label>
+                  {#if setting.type === "boolean"}
+                    <Switch.Root
+                      {id}
+                      checked={settingsDraft[setting.key] === true}
+                      disabled={!canManage || busy[detailsTarget.key]}
+                      aria-describedby={setting.description ? `${id}-help` : undefined}
+                      onCheckedChange={(value) => (settingsDraft[setting.key] = value)}
+                    />
+                  {:else if setting.type === "select"}
+                    <select
+                      {id}
+                      class="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
+                      required={setting.required}
+                      aria-describedby={setting.description ? `${id}-help` : undefined}
+                      value={String(settingsDraft[setting.key] ?? "")}
+                      onchange={(event) => (settingsDraft[setting.key] = event.currentTarget.value)}
+                    >
+                      <option value="">Choose…</option>
+                      {#each setting.options ?? [] as option}<option value={option}>
+                          {option}
+                        </option>{/each}
+                    </select>
+                  {:else if setting.type === "textarea"}
+                    <textarea
+                      {id}
+                      class="min-h-24 w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      rows="4"
+                      placeholder={setting.placeholder ?? ""}
+                      required={setting.required}
+                      aria-describedby={setting.description ? `${id}-help` : undefined}
+                      value={String(settingsDraft[setting.key] ?? "")}
+                      oninput={(event) => (settingsDraft[setting.key] = event.currentTarget.value)}
+                    ></textarea>
+                  {:else}
+                    <Input
+                      {id}
+                      type={setting.secret
+                        ? "password"
+                        : setting.type === "number"
+                          ? "number"
+                          : "text"}
+                      step={setting.type === "number" ? "any" : undefined}
+                      placeholder={setting.placeholder ?? ""}
+                      required={setting.required}
+                      autocomplete={setting.secret ? "new-password" : "off"}
+                      aria-describedby={setting.description ? `${id}-help` : undefined}
+                      value={String(settingsDraft[setting.key] ?? "")}
+                      oninput={(event) =>
+                        (settingsDraft[setting.key] =
+                          setting.type === "number"
+                            ? event.currentTarget.value === ""
+                              ? null
+                              : Number(event.currentTarget.value)
+                            : event.currentTarget.value)}
+                    />
+                  {/if}
+                  {#if setting.description}<p id={`${id}-help`} class="text-xs text-muted-foreground">
+                      {setting.description}
+                    </p>{/if}
+                </div>
+              {/each}
+            </fieldset>
+          {/if}
+          {#if settingsError}<p role="alert" class="text-sm text-destructive">{settingsError}</p>{/if}
+        </Dialog.Body>
         <Dialog.Footer>
           <Button
             variant="outline"
@@ -692,7 +693,9 @@
         actions must be removed from use first.
       </Dialog.Description>
     </Dialog.Header>
-    {#if uninstallError}<p role="alert" class="text-sm text-destructive">{uninstallError}</p>{/if}
+    <Dialog.Body>
+      {#if uninstallError}<p role="alert" class="text-sm text-destructive">{uninstallError}</p>{/if}
+    </Dialog.Body>
     <Dialog.Footer>
       <Button
         variant="outline"

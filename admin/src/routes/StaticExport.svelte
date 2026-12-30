@@ -385,20 +385,22 @@
 {/snippet}
 
 <Dialog.Root bind:open={showTarget} onOpenChange={(open) => { if (!open) editing = blankTarget(); }}>
-  <Dialog.Content showCloseButton={!saving} class="max-h-[90dvh] overflow-y-auto sm:max-w-lg" onInteractOutside={(e) => { if (saving) e.preventDefault(); }} onEscapeKeydown={(e) => { if (saving) e.preventDefault(); }}>
+  <Dialog.Content showCloseButton={!saving} class="sm:max-w-lg" onInteractOutside={(e) => { if (saving) e.preventDefault(); }} onEscapeKeydown={(e) => { if (saving) e.preventDefault(); }}>
     <Dialog.Header><Dialog.Title>{editing.id ? "Edit deployment target" : "Add deployment target"}</Dialog.Title><Dialog.Description>Connect an existing hosting project. API tokens are stored encrypted and never returned.</Dialog.Description></Dialog.Header>
-    <form class="min-w-0 space-y-4" onsubmit={(e) => { e.preventDefault(); void saveTarget(); }}>
-      <fieldset disabled={saving} class="min-w-0 space-y-3">
-        <div class="space-y-1.5"><label for="target-name" class="text-sm font-medium">Name</label><Input id="target-name" bind:value={editing.name} placeholder="Production" maxlength={100} required /></div>
-        <div class="space-y-1.5"><label for="target-provider" class="text-sm font-medium">Provider</label><select id="target-provider" class="h-9 w-full rounded-md border bg-background px-3 text-sm" bind:value={editing.provider} onchange={() => { editing.project = ""; editing.account = ""; editing.token = ""; }}><option value="cloudflare">Cloudflare Workers</option><option value="netlify">Netlify</option><option value="vercel">Vercel</option></select></div>
-        <div class="grid gap-3 sm:grid-cols-2">
-          <div class="min-w-0 space-y-1.5"><label for="target-project" class="text-sm font-medium">{editing.provider === "cloudflare" ? "Worker name" : "Project ID"}</label><Input id="target-project" bind:value={editing.project} placeholder={editing.provider === "cloudflare" ? "my-static-site" : editing.provider === "vercel" ? "prj_…" : "Project ID"} required /></div>
-          {#if editing.provider !== "netlify"}<div class="min-w-0 space-y-1.5"><label for="target-account" class="text-sm font-medium">{editing.provider === "cloudflare" ? "Account ID" : "Team ID (optional)"}</label><Input id="target-account" bind:value={editing.account} required={editing.provider === "cloudflare"} /></div>{/if}
-        </div>
-        <div class="space-y-1.5"><label for="target-url" class="text-sm font-medium">Site URL</label><Input id="target-url" type="url" bind:value={editing.site_url} placeholder="https://example.com/" required /><p class="text-xs text-muted-foreground">Must match the URL used to build the export.</p></div>
-        <div class="space-y-1.5"><label for="target-token" class="text-sm font-medium">API token{editing.id ? " (leave blank to keep)" : ""}</label><Input id="target-token" type="password" bind:value={editing.token} autocomplete="new-password" required={!editing.id} maxlength={4096} /><p class="text-xs text-muted-foreground">{editing.provider === "cloudflare" ? "Requires Workers Scripts: Edit for this account. Use a dedicated static-site Worker; deployment replaces its code and assets." : editing.provider === "netlify" ? "Use a personal access token with permission to deploy to this project." : "Use a token with deployment access to the project and team."}</p></div>
-      </fieldset>
-      {#if targetError}<p role="alert" class="text-sm text-destructive">{targetError}</p>{/if}
+    <form onsubmit={(e) => { e.preventDefault(); void saveTarget(); }}>
+      <Dialog.Body>
+        <fieldset disabled={saving} class="min-w-0 space-y-3">
+          <div class="space-y-1.5"><label for="target-name" class="text-sm font-medium">Name</label><Input id="target-name" bind:value={editing.name} placeholder="Production" maxlength={100} required /></div>
+          <div class="space-y-1.5"><label for="target-provider" class="text-sm font-medium">Provider</label><select id="target-provider" class="h-9 w-full rounded-md border bg-background px-3 text-sm" bind:value={editing.provider} onchange={() => { editing.project = ""; editing.account = ""; editing.token = ""; }}><option value="cloudflare">Cloudflare Workers</option><option value="netlify">Netlify</option><option value="vercel">Vercel</option></select></div>
+          <div class="grid gap-3 sm:grid-cols-2">
+            <div class="min-w-0 space-y-1.5"><label for="target-project" class="text-sm font-medium">{editing.provider === "cloudflare" ? "Worker name" : "Project ID"}</label><Input id="target-project" bind:value={editing.project} placeholder={editing.provider === "cloudflare" ? "my-static-site" : editing.provider === "vercel" ? "prj_…" : "Project ID"} required /></div>
+            {#if editing.provider !== "netlify"}<div class="min-w-0 space-y-1.5"><label for="target-account" class="text-sm font-medium">{editing.provider === "cloudflare" ? "Account ID" : "Team ID (optional)"}</label><Input id="target-account" bind:value={editing.account} required={editing.provider === "cloudflare"} /></div>{/if}
+          </div>
+          <div class="space-y-1.5"><label for="target-url" class="text-sm font-medium">Site URL</label><Input id="target-url" type="url" bind:value={editing.site_url} placeholder="https://example.com/" required /><p class="text-xs text-muted-foreground">Must match the URL used to build the export.</p></div>
+          <div class="space-y-1.5"><label for="target-token" class="text-sm font-medium">API token{editing.id ? " (leave blank to keep)" : ""}</label><Input id="target-token" type="password" bind:value={editing.token} autocomplete="new-password" required={!editing.id} maxlength={4096} /><p class="text-xs text-muted-foreground">{editing.provider === "cloudflare" ? "Requires Workers Scripts: Edit for this account. Use a dedicated static-site Worker; deployment replaces its code and assets." : editing.provider === "netlify" ? "Use a personal access token with permission to deploy to this project." : "Use a token with deployment access to the project and team."}</p></div>
+        </fieldset>
+        {#if targetError}<p role="alert" class="text-sm text-destructive">{targetError}</p>{/if}
+      </Dialog.Body>
       <Dialog.Footer><Button type="button" variant="outline" disabled={saving} onclick={() => showTarget = false}>Cancel</Button><Button type="submit" disabled={saving}>{#if saving}<Loader2 class="mr-2 size-4 animate-spin" />Saving…{:else}Save target{/if}</Button></Dialog.Footer>
     </form>
   </Dialog.Content>
@@ -410,7 +412,9 @@
       <Dialog.Title>{confirmation?.kind === "deploy" ? `Deploy to ${confirmation.target?.name}?` : confirmation?.kind === "target" ? "Remove deployment target?" : "Delete build?"}</Dialog.Title>
       <Dialog.Description>{confirmation?.kind === "deploy" ? `This publishes ${confirmation.build?.pages} pages to ${confirmation.target?.site_url} and replaces the current site${confirmation.target?.provider === "cloudflare" ? " and Worker code" : ""}.` : confirmation?.kind === "target" ? "Removes the saved connection and token. The hosted site and past deployment records remain." : "Permanently deletes this archive and its deployment history. The hosted site remains."}</Dialog.Description>
     </Dialog.Header>
-    {#if confirmError}<p role="alert" class="text-sm text-destructive">{confirmError}</p>{/if}
+    <Dialog.Body>
+      {#if confirmError}<p role="alert" class="text-sm text-destructive">{confirmError}</p>{/if}
+    </Dialog.Body>
     <Dialog.Footer><Button variant="outline" disabled={confirming} onclick={() => confirmation = null}>Cancel</Button><Button variant={confirmation?.kind === "deploy" ? "default" : "destructive"} disabled={confirming} onclick={perform}>{#if confirming}<Loader2 class="mr-2 size-4 animate-spin" />Working…{:else}{confirmation?.kind === "deploy" ? "Deploy build" : confirmation?.kind === "target" ? "Remove target" : "Delete build"}{/if}</Button></Dialog.Footer>
   </Dialog.Content>
 </Dialog.Root>

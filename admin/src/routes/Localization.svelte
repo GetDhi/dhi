@@ -295,34 +295,35 @@
       </Dialog.Description>
     </Dialog.Header>
     <form
-      class="space-y-4"
       onsubmit={(e) => {
         e.preventDefault();
         addLocale();
       }}
     >
-      <div class="space-y-2">
-        <label for="locale-select" class="text-sm font-medium">Language</label>
-        <LanguagePicker
-          id="locale-select"
-          value={newLocaleCode}
-          options={availableToAdd}
-          onchange={selectLanguage}
-        />
-      </div>
-      <div class="space-y-2">
-        <label for="locale-code" class="text-sm font-medium">Language code</label>
-        <output id="locale-code" for="locale-select" class="block min-h-5 font-mono text-sm">
-          {newLocaleCode || "—"}
-        </output>
-      </div>
-      <div class="space-y-2">
-        <label for="locale-label" class="text-sm font-medium">Display name</label>
-        <Input id="locale-label" bind:value={newLocaleLabel} disabled={!selectedLanguage} />
-      </div>
-      {#if dialogError}<p id="locale-error" class="text-sm text-destructive" role="alert">
-          {dialogError}
-        </p>{/if}
+      <Dialog.Body>
+        <div class="space-y-2">
+          <label for="locale-select" class="text-sm font-medium">Language</label>
+          <LanguagePicker
+            id="locale-select"
+            value={newLocaleCode}
+            options={availableToAdd}
+            onchange={selectLanguage}
+          />
+        </div>
+        <div class="space-y-2">
+          <label for="locale-code" class="text-sm font-medium">Language code</label>
+          <output id="locale-code" for="locale-select" class="block min-h-5 font-mono text-sm">
+            {newLocaleCode || "—"}
+          </output>
+        </div>
+        <div class="space-y-2">
+          <label for="locale-label" class="text-sm font-medium">Display name</label>
+          <Input id="locale-label" bind:value={newLocaleLabel} disabled={!selectedLanguage} />
+        </div>
+        {#if dialogError}<p id="locale-error" class="text-sm text-destructive" role="alert">
+            {dialogError}
+          </p>{/if}
+      </Dialog.Body>
       <Dialog.Footer>
         <Button variant="outline" type="button" onclick={() => (showAddLocale = false)}>
           Cancel

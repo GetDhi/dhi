@@ -12,7 +12,7 @@ const executablePath = process.env.DHI_EDITOR_CHROMIUM_PATH ??
 
 export default defineConfig({
   testDir: "./tests",
-  testMatch: "editor-responsive.spec.ts",
+  testMatch: ["editor-responsive.spec.ts", "modal-scrolling.spec.ts"],
   globalSetup: "./tests/editor-setup.ts",
   outputDir: path.join(runDir, "artifacts"),
   timeout: 90_000,
@@ -32,6 +32,7 @@ export default defineConfig({
       { name: "phone-390", use: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } },
       { name: "phone-landscape", use: { viewport: { width: 844, height: 390 }, isMobile: true, hasTouch: true } },
       { name: "tablet-768", use: { viewport: { width: 768, height: 1024 }, hasTouch: true } },
+      { name: "desktop-short", use: { viewport: { width: 1280, height: 500 } } },
       { name: "laptop-1024", use: { viewport: { width: 1024, height: 768 } } },
       { name: "laptop-1280", use: { viewport: { width: 1280, height: 800 } } },
       { name: "desktop-1440", use: { viewport: { width: 1440, height: 900 } } },

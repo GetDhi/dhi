@@ -1,3 +1,4 @@
+import Body from "./dialog-body.svelte";
 import Root from "./dialog.svelte";
 import Portal from "./dialog-portal.svelte";
 import Title from "./dialog-title.svelte";
@@ -10,6 +11,8 @@ import Trigger from "./dialog-trigger.svelte";
 import Close from "./dialog-close.svelte";
 
 export {
+	Body,
+	Body as DialogBody,
 	Root,
 	Title,
 	Portal,

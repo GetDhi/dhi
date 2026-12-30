@@ -576,27 +576,29 @@
   <AlertDialog.Content>
     <AlertDialog.Header>
       <AlertDialog.Title>
-        {moderateAction === "approved" ? "Approve" : "Reject"}
-        {bulkTargets.length
-          ? `${bulkTargets.length} selected ${bulkTargets.length === 1 ? "comment" : "comments"}`
-          : "comment"}
+      {moderateAction === "approved" ? "Approve" : "Reject"}
+      {bulkTargets.length
+      ? `${bulkTargets.length} selected ${bulkTargets.length === 1 ? "comment" : "comments"}`
+      : "comment"}
       </AlertDialog.Title>
-      <AlertDialog.Description>
-        {#if bulkTargets.length}
-          {bulkTargets.length} selected {bulkTargets.length === 1
-            ? "comment will"
-            : "comments will"}
-          {moderateAction === "approved"
-            ? "become publicly visible"
-            : "be hidden from public view"}.
-        {:else if moderateAction === "approved"}
-          This comment by {moderateTarget?.author_name} will become publicly visible.
-        {:else}
-          This comment by {moderateTarget?.author_name} will be hidden from public view.
-        {/if}
-      </AlertDialog.Description>
     </AlertDialog.Header>
-    {#if moderationError}<p class="text-sm text-destructive" role="alert">{moderationError}</p>{/if}
+    <AlertDialog.Body>
+      <AlertDialog.Description>
+          {#if bulkTargets.length}
+            {bulkTargets.length} selected {bulkTargets.length === 1
+              ? "comment will"
+              : "comments will"}
+            {moderateAction === "approved"
+              ? "become publicly visible"
+              : "be hidden from public view"}.
+          {:else if moderateAction === "approved"}
+            This comment by {moderateTarget?.author_name} will become publicly visible.
+          {:else}
+            This comment by {moderateTarget?.author_name} will be hidden from public view.
+          {/if}
+        </AlertDialog.Description>
+      {#if moderationError}<p class="text-sm text-destructive" role="alert">{moderationError}</p>{/if}
+    </AlertDialog.Body>
     <AlertDialog.Footer>
       <AlertDialog.Cancel disabled={moderating}>Cancel</AlertDialog.Cancel>
       <Button

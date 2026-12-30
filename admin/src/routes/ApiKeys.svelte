@@ -462,110 +462,113 @@
       </Dialog.Description>
     </Dialog.Header>
     {#if tokenStage}
-      <div class="min-w-0 space-y-3">
-        <p class="text-sm font-medium [overflow-wrap:anywhere]">{createdName}</p>
-        {#if createdToken}<div class="flex min-w-0 items-center gap-2">
-            <Input
-              aria-label="API key token"
-              value={createdToken}
-              readonly
-              class="min-w-0 font-mono text-xs"
-              onfocus={(event) => event.currentTarget.select()}
-            /><Button variant="outline" size="icon" aria-label="Copy API key" onclick={copyToken}>
-              {#if copied}<Check class="size-4" />{:else}<Copy class="size-4" />{/if}
-            </Button>
-          </div>{/if}{#if copied}<p role="status" class="text-sm text-muted-foreground">
-            Copied
-          </p>{/if}{#if copyError}<p role="alert" class="text-sm text-destructive">
-            {copyError}
-          </p>{/if}
-      </div>
+      <Dialog.Body>
+        <div class="min-w-0 space-y-3">
+          <p class="text-sm font-medium [overflow-wrap:anywhere]">{createdName}</p>
+          {#if createdToken}<div class="flex min-w-0 items-center gap-2">
+              <Input
+                aria-label="API key token"
+                value={createdToken}
+                readonly
+                class="min-w-0 font-mono text-xs"
+                onfocus={(event) => event.currentTarget.select()}
+              /><Button variant="outline" size="icon" aria-label="Copy API key" onclick={copyToken}>
+                {#if copied}<Check class="size-4" />{:else}<Copy class="size-4" />{/if}
+              </Button>
+            </div>{/if}{#if copied}<p role="status" class="text-sm text-muted-foreground">
+              Copied
+            </p>{/if}{#if copyError}<p role="alert" class="text-sm text-destructive">
+              {copyError}
+            </p>{/if}
+        </div>
+      </Dialog.Body>
       <Dialog.Footer><Button disabled={creating} onclick={closeCreate}>Done</Button></Dialog.Footer>
     {:else}
       <form
-        class="min-w-0 space-y-4"
         oninput={() => (createError = "")}
         onsubmit={(event) => {
           event.preventDefault();
           void createKey();
         }}
       >
-        <fieldset disabled={creating} class="min-w-0 space-y-4">
-          <div class="space-y-2">
-            <label for="key-name" class="text-sm font-medium">Name</label><Input
-              id="key-name"
-              bind:value={keyName}
-              required
-            />
-          </div>
-          <div class="space-y-2">
-            <label for="key-role" class="text-sm font-medium">Role</label><select
-              id="key-role"
-              bind:value={keyRole}
-              onchange={() => (selectedCollections = [])}
-              required
-              class="h-9 w-full min-w-0 rounded-md border bg-background px-2 text-sm"
-            >
-              <option value="" disabled>Select role</option>{#each assignableRoles as role}<option
-                  value={role.name}
-                >
-                  {role.label}
-                </option>{/each}
-            </select>{#if roles.find((role) => role.name === keyRole)?.description}<p
-                class="text-xs text-muted-foreground"
+        <Dialog.Body>
+          <fieldset disabled={creating} class="min-w-0 space-y-4">
+            <div class="space-y-2">
+              <label for="key-name" class="text-sm font-medium">Name</label><Input
+                id="key-name"
+                bind:value={keyName}
+                required
+              />
+            </div>
+            <div class="space-y-2">
+              <label for="key-role" class="text-sm font-medium">Role</label><select
+                id="key-role"
+                bind:value={keyRole}
+                onchange={() => (selectedCollections = [])}
+                required
+                class="h-9 w-full min-w-0 rounded-md border bg-background px-2 text-sm"
               >
-                {roles.find((role) => role.name === keyRole)?.description}
-              </p>{/if}
-          </div>
-          <label class="flex items-center gap-2 text-sm font-medium">
-            <input type="checkbox" bind:checked={keyReadOnly} class="size-4 accent-primary" />Read
-            only
-          </label>
-          <div class="space-y-2">
-            <label for="key-collections" class="text-sm font-medium">Collections</label><select
-              id="key-collections"
-              class="h-9 w-full min-w-0 rounded-md border bg-background px-2 text-sm"
-              value={restrictCollections ? "selected" : "all"}
-              onchange={(event) => (restrictCollections = event.currentTarget.value === "selected")}
-            >
-              <option value="all">All collections allowed by the role</option><option
-                value="selected"
-              >
-                Selected collections
-              </option>
-            </select>{#if restrictCollections}<div
-                class="max-h-40 space-y-2 overflow-y-auto rounded-md border p-3"
-              >
-                {#each roleCollections as collection}<label
-                    class="flex min-w-0 items-center gap-2 text-sm"
+                <option value="" disabled>Select role</option>{#each assignableRoles as role}<option
+                    value={role.name}
                   >
-                    <input
-                      type="checkbox"
-                      bind:group={selectedCollections}
-                      value={collection.name}
-                      class="size-4 shrink-0 accent-primary"
-                    /><span class="[overflow-wrap:anywhere]">{collection.label}</span>
-                  </label>{:else}<p class="text-sm text-muted-foreground">
-                    No collections are available for this role.
-                  </p>{/each}
-              </div>{/if}
-          </div>
-          <div class="space-y-2">
-            <label for="key-expiry" class="text-sm font-medium">
-              Expires at <span class="font-normal text-muted-foreground">(optional)</span>
-            </label><RegionalDateInput
-              id="key-expiry"
-              type="datetime-local"
-              bind:value={keyExpiry}
-            />
-            <p class="text-xs text-muted-foreground [overflow-wrap:anywhere]">
-              {settings().timezone}
-            </p>
-          </div>
-        </fieldset>
-        {#if createError}<p role="alert" class="text-sm text-destructive">
-            {createError}
-          </p>{/if}<Dialog.Footer>
+                    {role.label}
+                  </option>{/each}
+              </select>{#if roles.find((role) => role.name === keyRole)?.description}<p
+                  class="text-xs text-muted-foreground"
+                >
+                  {roles.find((role) => role.name === keyRole)?.description}
+                </p>{/if}
+            </div>
+            <label class="flex items-center gap-2 text-sm font-medium">
+              <input type="checkbox" bind:checked={keyReadOnly} class="size-4 accent-primary" />Read
+              only
+            </label>
+            <div class="space-y-2">
+              <label for="key-collections" class="text-sm font-medium">Collections</label><select
+                id="key-collections"
+                class="h-9 w-full min-w-0 rounded-md border bg-background px-2 text-sm"
+                value={restrictCollections ? "selected" : "all"}
+                onchange={(event) => (restrictCollections = event.currentTarget.value === "selected")}
+              >
+                <option value="all">All collections allowed by the role</option><option
+                  value="selected"
+                >
+                  Selected collections
+                </option>
+              </select>{#if restrictCollections}<div
+                  class="space-y-2 rounded-md border p-3"
+                >
+                  {#each roleCollections as collection}<label
+                      class="flex min-w-0 items-center gap-2 text-sm"
+                    >
+                      <input
+                        type="checkbox"
+                        bind:group={selectedCollections}
+                        value={collection.name}
+                        class="size-4 shrink-0 accent-primary"
+                      /><span class="[overflow-wrap:anywhere]">{collection.label}</span>
+                    </label>{:else}<p class="text-sm text-muted-foreground">
+                      No collections are available for this role.
+                    </p>{/each}
+                </div>{/if}
+            </div>
+            <div class="space-y-2">
+              <label for="key-expiry" class="text-sm font-medium">
+                Expires at <span class="font-normal text-muted-foreground">(optional)</span>
+              </label><RegionalDateInput
+                id="key-expiry"
+                type="datetime-local"
+                bind:value={keyExpiry}
+              />
+              <p class="text-xs text-muted-foreground [overflow-wrap:anywhere]">
+                {settings().timezone}
+              </p>
+            </div>
+          </fieldset>
+          {#if createError}<p role="alert" class="text-sm text-destructive">
+              {createError}
+            </p>{/if}
+        </Dialog.Body><Dialog.Footer>
           <Button variant="outline" disabled={creating} onclick={closeCreate}>Cancel</Button><Button
             type="submit"
             disabled={creating ||
@@ -599,9 +602,12 @@
         Integrations using “{revokeTarget?.name}” will stop working immediately. This cannot be
         undone.
       </Dialog.Description>
-    </Dialog.Header>{#if revokeError}<p role="alert" class="text-sm text-destructive">
-        {revokeError}
-      </p>{/if}<Dialog.Footer>
+    </Dialog.Header>
+    <Dialog.Body>
+      {#if revokeError}<p role="alert" class="text-sm text-destructive">
+          {revokeError}
+        </p>{/if}
+    </Dialog.Body><Dialog.Footer>
       <Button variant="outline" disabled={revoking} onclick={() => (revokeTarget = null)}>
         Cancel
       </Button><Button variant="destructive" disabled={revoking} onclick={revokeKey}>

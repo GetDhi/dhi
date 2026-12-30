@@ -3964,217 +3964,218 @@
         </Sheet.Description>
       </Sheet.Header>
 
-      <div class="space-y-6 px-5 py-5">
-        <div class="grid gap-4 sm:grid-cols-2">
-          {#if translationQueueOptions.length > 1}
-            <div class="space-y-2">
-              <p class="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                Translation queue
-              </p>
-              <Select.Root
-                type="single"
-                value={currentTranslationQueue}
-                onValueChange={(value) => {
-                  if (value) {
-                    currentTranslationQueue = value as TranslationQueueFilter;
-                    page = 1;
-                  }
-                }}
-              >
-                <Select.Trigger class="h-10 w-full">
-                  {translationQueueOptions.find(
-                    (option) => option.value === currentTranslationQueue,
-                  )?.label ?? "All translation states"}
-                </Select.Trigger>
-                <Select.Content>
-                  {#each translationQueueOptions as option}
-                    <Select.Item value={option.value}>{option.label}</Select.Item>
-                  {/each}
-                </Select.Content>
-              </Select.Root>
-            </div>
-          {/if}
+      <Sheet.Body>
+        <div class="space-y-6 px-5 py-5">
+          <div class="grid gap-4 sm:grid-cols-2">
+            {#if translationQueueOptions.length > 1}
+              <div class="space-y-2">
+                <p class="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                  Translation queue
+                </p>
+                <Select.Root
+                  type="single"
+                  value={currentTranslationQueue}
+                  onValueChange={(value) => {
+                    if (value) {
+                      currentTranslationQueue = value as TranslationQueueFilter;
+                      page = 1;
+                    }
+                  }}
+                >
+                  <Select.Trigger class="h-10 w-full">
+                    {translationQueueOptions.find(
+                      (option) => option.value === currentTranslationQueue,
+                    )?.label ?? "All translation states"}
+                  </Select.Trigger>
+                  <Select.Content>
+                    {#each translationQueueOptions as option}
+                      <Select.Item value={option.value}>{option.label}</Select.Item>
+                    {/each}
+                  </Select.Content>
+                </Select.Root>
+              </div>
+            {/if}
 
-          {#if localizationActive}
-            <div class="space-y-2">
-              <p class="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                Locale
-              </p>
-              <Select.Root
-                type="single"
-                value={activeLocale}
-                onValueChange={(v) => {
-                  if (v) {
-                    activeLocale = v;
-                    page = 1;
-                  }
-                }}
-              >
-                <Select.Trigger class="h-10 w-full">
-                  {availableLocales.find((locale) => locale.code === activeLocale)?.label ??
-                    activeLocale}
-                </Select.Trigger>
-                <Select.Content>
-                  {#each availableLocales as locale}
-                    <Select.Item value={locale.code}>
-                      {locale.label}
-                      <span class="ml-1 text-muted-foreground">({locale.code})</span>
-                    </Select.Item>
-                  {/each}
-                </Select.Content>
-              </Select.Root>
+            {#if localizationActive}
+              <div class="space-y-2">
+                <p class="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                  Locale
+                </p>
+                <Select.Root
+                  type="single"
+                  value={activeLocale}
+                  onValueChange={(v) => {
+                    if (v) {
+                      activeLocale = v;
+                      page = 1;
+                    }
+                  }}
+                >
+                  <Select.Trigger class="h-10 w-full">
+                    {availableLocales.find((locale) => locale.code === activeLocale)?.label ??
+                      activeLocale}
+                  </Select.Trigger>
+                  <Select.Content>
+                    {#each availableLocales as locale}
+                      <Select.Item value={locale.code}>
+                        {locale.label}
+                        <span class="ml-1 text-muted-foreground">({locale.code})</span>
+                      </Select.Item>
+                    {/each}
+                  </Select.Content>
+                </Select.Root>
+              </div>
+            {/if}
+          </div>
+
+          {#if filterableFields.length > 0}
+            <div class="space-y-3">
+              <div>
+                <p class="text-sm font-medium">Field filters</p>
+                <p class="text-sm text-muted-foreground">
+                  Narrow the list by exact values for common fields without adding extra clutter to
+                  the main toolbar.
+                </p>
+              </div>
+              <div class="grid gap-3 sm:grid-cols-2">
+                {#each filterableFields as field}
+                  <div class="space-y-2 rounded-lg border bg-background p-3">
+                    <p class="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                      {field.label || field.name}
+                    </p>
+                    {#if field.type === "text"}
+                      <Select.Root
+                        type="single"
+                        value={fieldFilterOperators[field.name] ?? defaultFieldFilterOperator(field)}
+                        onValueChange={(value) =>
+                          value &&
+                          updateFieldFilterOperator(field.name, value as FieldFilterOperator)}
+                      >
+                        <Select.Trigger class="h-9 w-full text-xs">
+                          {fieldFilterOperatorOptions(field).find(
+                            (option) =>
+                              option.value ===
+                              (fieldFilterOperators[field.name] ?? defaultFieldFilterOperator(field)),
+                          )?.label}
+                        </Select.Trigger>
+                        <Select.Content>
+                          {#each fieldFilterOperatorOptions(field) as option}
+                            <Select.Item value={option.value}>{option.label}</Select.Item>
+                          {/each}
+                        </Select.Content>
+                      </Select.Root>
+                      <Input
+                        class="h-10"
+                        placeholder={field.name === "slug" ? "Slug" : "Text"}
+                        value={fieldFilters[field.name] ?? ""}
+                        oninput={(event) => updateFieldFilter(field.name, event.currentTarget.value)}
+                      />
+                    {:else if field.type === "select"}
+                      <Select.Root
+                        type="single"
+                        value={fieldFilters[field.name] ?? "__all__"}
+                        onValueChange={(value) =>
+                          updateFieldFilter(field.name, value === "__all__" ? "" : value)}
+                      >
+                        <Select.Trigger class="h-10 w-full">
+                          {fieldFilters[field.name] || "All"}
+                        </Select.Trigger>
+                        <Select.Content>
+                          <Select.Item value="__all__">All</Select.Item>
+                          {#each field.options ?? [] as option}
+                            <Select.Item value={option}>{option}</Select.Item>
+                          {/each}
+                        </Select.Content>
+                      </Select.Root>
+                    {:else if field.type === "number"}
+                      <Select.Root
+                        type="single"
+                        value={fieldFilterOperators[field.name] ?? defaultFieldFilterOperator(field)}
+                        onValueChange={(value) =>
+                          value &&
+                          updateFieldFilterOperator(field.name, value as FieldFilterOperator)}
+                      >
+                        <Select.Trigger class="h-9 w-full text-xs">
+                          {fieldFilterOperatorOptions(field).find(
+                            (option) =>
+                              option.value ===
+                              (fieldFilterOperators[field.name] ?? defaultFieldFilterOperator(field)),
+                          )?.label}
+                        </Select.Trigger>
+                        <Select.Content>
+                          {#each fieldFilterOperatorOptions(field) as option}
+                            <Select.Item value={option.value}>{option.label}</Select.Item>
+                          {/each}
+                        </Select.Content>
+                      </Select.Root>
+                      <Input
+                        class="h-10"
+                        type="number"
+                        placeholder="Value"
+                        value={fieldFilters[field.name] ?? ""}
+                        oninput={(event) => updateFieldFilter(field.name, event.currentTarget.value)}
+                      />
+                    {:else if field.type === "date"}
+                      <Select.Root
+                        type="single"
+                        value={fieldFilterOperators[field.name] ?? defaultFieldFilterOperator(field)}
+                        onValueChange={(value) =>
+                          value &&
+                          updateFieldFilterOperator(field.name, value as FieldFilterOperator)}
+                      >
+                        <Select.Trigger class="h-9 w-full text-xs">
+                          {fieldFilterOperatorOptions(field).find(
+                            (option) =>
+                              option.value ===
+                              (fieldFilterOperators[field.name] ?? defaultFieldFilterOperator(field)),
+                          )?.label}
+                        </Select.Trigger>
+                        <Select.Content>
+                          {#each fieldFilterOperatorOptions(field) as option}
+                            <Select.Item value={option.value}>{option.label}</Select.Item>
+                          {/each}
+                        </Select.Content>
+                      </Select.Root>
+                      <RegionalDateInput
+                        class="h-10"
+                        type="date"
+                        value={fieldFilters[field.name] ?? ""}
+                        onValueChange={(value) => updateFieldFilter(field.name, value)}
+                      />
+                    {:else if field.type === "boolean"}
+                      <Select.Root
+                        type="single"
+                        value={fieldFilters[field.name] ?? ""}
+                        onValueChange={(v) => {
+                          if (v === "__all__") {
+                            updateFieldFilter(field.name, "");
+                          } else if (v) {
+                            updateFieldFilter(field.name, v);
+                          }
+                        }}
+                      >
+                        <Select.Trigger class="h-10 w-full">
+                          {fieldFilters[field.name] === "true"
+                            ? "Yes"
+                            : fieldFilters[field.name] === "false"
+                              ? "No"
+                              : "All"}
+                        </Select.Trigger>
+                        <Select.Content>
+                          <Select.Item value="__all__">All</Select.Item>
+                          <Select.Item value="true">Yes</Select.Item>
+                          <Select.Item value="false">No</Select.Item>
+                        </Select.Content>
+                      </Select.Root>
+                    {/if}
+                  </div>
+                {/each}
+              </div>
             </div>
           {/if}
         </div>
-
-        {#if filterableFields.length > 0}
-          <div class="space-y-3">
-            <div>
-              <p class="text-sm font-medium">Field filters</p>
-              <p class="text-sm text-muted-foreground">
-                Narrow the list by exact values for common fields without adding extra clutter to
-                the main toolbar.
-              </p>
-            </div>
-            <div class="grid gap-3 sm:grid-cols-2">
-              {#each filterableFields as field}
-                <div class="space-y-2 rounded-lg border bg-background p-3">
-                  <p class="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                    {field.label || field.name}
-                  </p>
-                  {#if field.type === "text"}
-                    <Select.Root
-                      type="single"
-                      value={fieldFilterOperators[field.name] ?? defaultFieldFilterOperator(field)}
-                      onValueChange={(value) =>
-                        value &&
-                        updateFieldFilterOperator(field.name, value as FieldFilterOperator)}
-                    >
-                      <Select.Trigger class="h-9 w-full text-xs">
-                        {fieldFilterOperatorOptions(field).find(
-                          (option) =>
-                            option.value ===
-                            (fieldFilterOperators[field.name] ?? defaultFieldFilterOperator(field)),
-                        )?.label}
-                      </Select.Trigger>
-                      <Select.Content>
-                        {#each fieldFilterOperatorOptions(field) as option}
-                          <Select.Item value={option.value}>{option.label}</Select.Item>
-                        {/each}
-                      </Select.Content>
-                    </Select.Root>
-                    <Input
-                      class="h-10"
-                      placeholder={field.name === "slug" ? "Slug" : "Text"}
-                      value={fieldFilters[field.name] ?? ""}
-                      oninput={(event) => updateFieldFilter(field.name, event.currentTarget.value)}
-                    />
-                  {:else if field.type === "select"}
-                    <Select.Root
-                      type="single"
-                      value={fieldFilters[field.name] ?? "__all__"}
-                      onValueChange={(value) =>
-                        updateFieldFilter(field.name, value === "__all__" ? "" : value)}
-                    >
-                      <Select.Trigger class="h-10 w-full">
-                        {fieldFilters[field.name] || "All"}
-                      </Select.Trigger>
-                      <Select.Content>
-                        <Select.Item value="__all__">All</Select.Item>
-                        {#each field.options ?? [] as option}
-                          <Select.Item value={option}>{option}</Select.Item>
-                        {/each}
-                      </Select.Content>
-                    </Select.Root>
-                  {:else if field.type === "number"}
-                    <Select.Root
-                      type="single"
-                      value={fieldFilterOperators[field.name] ?? defaultFieldFilterOperator(field)}
-                      onValueChange={(value) =>
-                        value &&
-                        updateFieldFilterOperator(field.name, value as FieldFilterOperator)}
-                    >
-                      <Select.Trigger class="h-9 w-full text-xs">
-                        {fieldFilterOperatorOptions(field).find(
-                          (option) =>
-                            option.value ===
-                            (fieldFilterOperators[field.name] ?? defaultFieldFilterOperator(field)),
-                        )?.label}
-                      </Select.Trigger>
-                      <Select.Content>
-                        {#each fieldFilterOperatorOptions(field) as option}
-                          <Select.Item value={option.value}>{option.label}</Select.Item>
-                        {/each}
-                      </Select.Content>
-                    </Select.Root>
-                    <Input
-                      class="h-10"
-                      type="number"
-                      placeholder="Value"
-                      value={fieldFilters[field.name] ?? ""}
-                      oninput={(event) => updateFieldFilter(field.name, event.currentTarget.value)}
-                    />
-                  {:else if field.type === "date"}
-                    <Select.Root
-                      type="single"
-                      value={fieldFilterOperators[field.name] ?? defaultFieldFilterOperator(field)}
-                      onValueChange={(value) =>
-                        value &&
-                        updateFieldFilterOperator(field.name, value as FieldFilterOperator)}
-                    >
-                      <Select.Trigger class="h-9 w-full text-xs">
-                        {fieldFilterOperatorOptions(field).find(
-                          (option) =>
-                            option.value ===
-                            (fieldFilterOperators[field.name] ?? defaultFieldFilterOperator(field)),
-                        )?.label}
-                      </Select.Trigger>
-                      <Select.Content>
-                        {#each fieldFilterOperatorOptions(field) as option}
-                          <Select.Item value={option.value}>{option.label}</Select.Item>
-                        {/each}
-                      </Select.Content>
-                    </Select.Root>
-                    <RegionalDateInput
-                      class="h-10"
-                      type="date"
-                      value={fieldFilters[field.name] ?? ""}
-                      onValueChange={(value) => updateFieldFilter(field.name, value)}
-                    />
-                  {:else if field.type === "boolean"}
-                    <Select.Root
-                      type="single"
-                      value={fieldFilters[field.name] ?? ""}
-                      onValueChange={(v) => {
-                        if (v === "__all__") {
-                          updateFieldFilter(field.name, "");
-                        } else if (v) {
-                          updateFieldFilter(field.name, v);
-                        }
-                      }}
-                    >
-                      <Select.Trigger class="h-10 w-full">
-                        {fieldFilters[field.name] === "true"
-                          ? "Yes"
-                          : fieldFilters[field.name] === "false"
-                            ? "No"
-                            : "All"}
-                      </Select.Trigger>
-                      <Select.Content>
-                        <Select.Item value="__all__">All</Select.Item>
-                        <Select.Item value="true">Yes</Select.Item>
-                        <Select.Item value="false">No</Select.Item>
-                      </Select.Content>
-                    </Select.Root>
-                  {/if}
-                </div>
-              {/each}
-            </div>
-          </div>
-        {/if}
-      </div>
-
-      <div class="flex flex-wrap items-center justify-between gap-3 border-t px-5 py-4">
+      </Sheet.Body>
+      <Sheet.Footer class="flex-row flex-wrap items-center justify-between gap-3 border-t px-5 py-4">
         <div class="flex flex-wrap items-center gap-2">
           {#if hasActiveFilters}
             <Button variant="ghost" size="sm" onclick={resetAllFilters}>
@@ -4184,7 +4185,8 @@
           {/if}
         </div>
         <Button variant="outline" size="sm" onclick={() => (showFiltersPanel = false)}>Done</Button>
-      </div>
+      </Sheet.Footer>
+
     </Sheet.Content>
   </Sheet.Root>
 
@@ -5207,34 +5209,36 @@
           : "Choose when this entry should go live."}
       </Dialog.Description>
     </Dialog.Header>
-    <div class="space-y-3">
-      {#if pendingScheduleEntries.length === 1}
-        <div class="rounded-md border bg-muted/40 px-3 py-2 text-sm">
-          <p class="font-medium text-foreground">{getEntryTitle(pendingScheduleEntries[0])}</p>
-          <p class="text-xs text-muted-foreground">
-            {pendingScheduleEntries[0].slug || pendingScheduleEntries[0].id}
-          </p>
-        </div>
-      {:else if pendingScheduleEntries.length > 1}
-        <div class="rounded-md border bg-muted/40 px-3 py-2 text-sm">
-          <p class="font-medium text-foreground">
-            {pendingScheduleEntries.length} entries selected
-          </p>
-          <p class="mt-1 text-xs text-muted-foreground">
-            Scheduling uses the same timestamp for every selected entry.
-          </p>
-        </div>
-      {/if}
-      <label class="space-y-2">
-        <span class="text-sm font-medium">
-          Publish at <span class="text-muted-foreground">({regionalSettings().timezone})</span>
-        </span>
-        <RegionalDateInput type="datetime-local" bind:value={scheduleAt} />
-      </label>
-      <p class="text-xs text-muted-foreground">
-        Entries must satisfy publishing requirements before they can be scheduled.
-      </p>
-    </div>
+    <Dialog.Body>
+      <div class="space-y-3">
+        {#if pendingScheduleEntries.length === 1}
+          <div class="rounded-md border bg-muted/40 px-3 py-2 text-sm">
+            <p class="font-medium text-foreground">{getEntryTitle(pendingScheduleEntries[0])}</p>
+            <p class="text-xs text-muted-foreground">
+              {pendingScheduleEntries[0].slug || pendingScheduleEntries[0].id}
+            </p>
+          </div>
+        {:else if pendingScheduleEntries.length > 1}
+          <div class="rounded-md border bg-muted/40 px-3 py-2 text-sm">
+            <p class="font-medium text-foreground">
+              {pendingScheduleEntries.length} entries selected
+            </p>
+            <p class="mt-1 text-xs text-muted-foreground">
+              Scheduling uses the same timestamp for every selected entry.
+            </p>
+          </div>
+        {/if}
+        <label class="space-y-2">
+          <span class="text-sm font-medium">
+            Publish at <span class="text-muted-foreground">({regionalSettings().timezone})</span>
+          </span>
+          <RegionalDateInput type="datetime-local" bind:value={scheduleAt} />
+        </label>
+        <p class="text-xs text-muted-foreground">
+          Entries must satisfy publishing requirements before they can be scheduled.
+        </p>
+      </div>
+    </Dialog.Body>
     <Dialog.Footer>
       <Button
         variant="outline"
@@ -5263,42 +5267,44 @@
       <Dialog.Title>Create translation</Dialog.Title>
       <Dialog.Description>Choose which missing locale to create for this entry.</Dialog.Description>
     </Dialog.Header>
-    <div class="space-y-4">
-      {#if pendingTranslationEntry}
-        <div class="rounded-md border bg-muted/40 px-3 py-2 text-sm">
-          <p class="font-medium text-foreground">{getEntryTitle(pendingTranslationEntry)}</p>
-          <p class="text-xs text-muted-foreground">
-            {pendingTranslationEntry.slug || pendingTranslationEntry.id}
-          </p>
-        </div>
-      {/if}
+    <Dialog.Body>
+      <div class="space-y-4">
+        {#if pendingTranslationEntry}
+          <div class="rounded-md border bg-muted/40 px-3 py-2 text-sm">
+            <p class="font-medium text-foreground">{getEntryTitle(pendingTranslationEntry)}</p>
+            <p class="text-xs text-muted-foreground">
+              {pendingTranslationEntry.slug || pendingTranslationEntry.id}
+            </p>
+          </div>
+        {/if}
 
-      <div class="space-y-2">
-        <span class="text-sm font-medium">Locale</span>
-        <Select.Root
-          type="single"
-          value={pendingTranslationLocale}
-          onValueChange={(value) => {
-            if (!value) return;
-            pendingTranslationLocale = value;
-          }}
-        >
-          <Select.Trigger>
-            {pendingTranslationLocale
-              ? sessionLocaleLabel(pendingTranslationLocale)
-              : "Select a locale"}
-          </Select.Trigger>
-          <Select.Content>
-            {#each pendingTranslationEntry ? missingLocales(pendingTranslationEntry) : [] as locale}
-              <Select.Item value={locale}>
-                {sessionLocaleLabel(locale)}
-                <span class="ml-1 text-muted-foreground">({locale})</span>
-              </Select.Item>
-            {/each}
-          </Select.Content>
-        </Select.Root>
+        <div class="space-y-2">
+          <span class="text-sm font-medium">Locale</span>
+          <Select.Root
+            type="single"
+            value={pendingTranslationLocale}
+            onValueChange={(value) => {
+              if (!value) return;
+              pendingTranslationLocale = value;
+            }}
+          >
+            <Select.Trigger>
+              {pendingTranslationLocale
+                ? sessionLocaleLabel(pendingTranslationLocale)
+                : "Select a locale"}
+            </Select.Trigger>
+            <Select.Content>
+              {#each pendingTranslationEntry ? missingLocales(pendingTranslationEntry) : [] as locale}
+                <Select.Item value={locale}>
+                  {sessionLocaleLabel(locale)}
+                  <span class="ml-1 text-muted-foreground">({locale})</span>
+                </Select.Item>
+              {/each}
+            </Select.Content>
+          </Select.Root>
+        </div>
       </div>
-    </div>
+    </Dialog.Body>
     <Dialog.Footer>
       <Button
         variant="outline"
@@ -5325,11 +5331,13 @@
   <AlertDialog.Content>
     <AlertDialog.Header>
       <AlertDialog.Title>Delete entry</AlertDialog.Title>
-      <AlertDialog.Description>
-        Are you sure you want to delete "{deleteTarget ? getEntryTitle(deleteTarget) : ""}"? This
-        action cannot be undone.
-      </AlertDialog.Description>
     </AlertDialog.Header>
+    <AlertDialog.Body>
+      <AlertDialog.Description>
+          Are you sure you want to delete "{deleteTarget ? getEntryTitle(deleteTarget) : ""}"? This
+          action cannot be undone.
+        </AlertDialog.Description>
+    </AlertDialog.Body>
     <AlertDialog.Footer>
       <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
       <AlertDialog.Action
@@ -5357,542 +5365,584 @@
       </Dialog.Description>
     </Dialog.Header>
 
-    <div class="space-y-4">
-      {#snippet generalSettings(mode: "personal" | "collection")}
-        <div class="space-y-4">
-          <div class="flex items-center justify-between gap-3">
-            <div>
-              <p class="text-sm font-medium">
-                {mode === "personal" ? "General" : "Collection general"}
-              </p>
-              <p class="text-xs text-muted-foreground">
-                Choose the main field, default view, and the views available in this collection.
-              </p>
-            </div>
-            {#if mode === "personal"}
-              <Button
-                variant="ghost"
-                size="sm"
-                class="h-7 px-2 text-xs"
-                onclick={resetUserViewPreference}
-                disabled={!hasUserViewOverride || loadingViewPreference}
-              >
-                {loadingViewPreference ? "Loading..." : "Reset my view"}
-              </Button>
-            {:else}
-              <Button
-                variant="ghost"
-                size="sm"
-                class="h-7 px-2 text-xs"
-                onclick={resetCollectionViewDefaults}
-                disabled={savingCollectionViewConfig}
-              >
-                Reset to system
-              </Button>
-            {/if}
-          </div>
-
-          <div class="space-y-2">
-            <span class="text-sm font-medium">Primary field</span>
-            <Select.Root
-              type="single"
-              value={(mode === "personal"
-                ? userGeneralViewSettings.primary_field
-                : collectionGeneralViewSettings.primary_field) || "__auto__"}
-              onValueChange={(value) => {
-                if (!value) return;
-                if (mode === "personal") {
-                  setUserPrimaryField(value === "__auto__" ? "" : value);
-                } else {
-                  setCollectionPrimaryField(value === "__auto__" ? "" : value);
-                }
-              }}
-            >
-              <Select.Trigger>
-                {#if mode === "personal"}
-                  {userGeneralViewSettings.primary_field
-                    ? fieldDefinition(userGeneralViewSettings.primary_field)?.label ||
-                      humanizeFieldName(userGeneralViewSettings.primary_field)
-                    : `Automatic (${automaticPrimaryFieldLabel})`}
-                {:else}
-                  {collectionGeneralViewSettings.primary_field
-                    ? fieldDefinition(collectionGeneralViewSettings.primary_field)?.label ||
-                      humanizeFieldName(collectionGeneralViewSettings.primary_field)
-                    : `Automatic (${automaticPrimaryFieldLabel})`}
-                {/if}
-              </Select.Trigger>
-              <Select.Content>
-                <Select.Item value="__auto__">Automatic ({automaticPrimaryFieldLabel})</Select.Item>
-                {#each schemaFields as field}
-                  <Select.Item value={field.name}>
-                    {field.label || humanizeFieldName(field.name)}
-                  </Select.Item>
-                {/each}
-              </Select.Content>
-            </Select.Root>
-          </div>
-
-          <div class="space-y-2">
-            <span class="text-sm font-medium">
-              {mode === "personal" ? "Preferred view" : "Default view"}
-            </span>
-            <Select.Root
-              type="single"
-              value={(mode === "personal"
-                ? userGeneralViewSettings.preferred_view || viewMode
-                : collectionDefaultView) as string}
-              onValueChange={(value) => {
-                if (!value) return;
-                if (mode === "personal") {
-                  setViewMode(value as ViewMode);
-                } else {
-                  setCollectionDefaultView(value as ViewMode);
-                }
-              }}
-            >
-              <Select.Trigger>
-                {VIEW_MODE_LABELS[
-                  mode === "personal"
-                    ? ((userGeneralViewSettings.preferred_view || viewMode) as ViewMode)
-                    : collectionDefaultView
-                ]}
-              </Select.Trigger>
-              <Select.Content>
-                {#each mode === "personal" ? enabledViewModes : collectionGeneralViewSettings.enabled_views as modeOption}
-                  <Select.Item value={modeOption}>{VIEW_MODE_LABELS[modeOption]}</Select.Item>
-                {/each}
-              </Select.Content>
-            </Select.Root>
-          </div>
-
-          {#if mode === "collection"}
-            <div class="space-y-3">
-              <span class="text-sm font-medium">Available views</span>
-              {#each ALL_VIEW_MODES as modeOption}
-                <div class="flex items-center justify-between">
-                  <label for="collection-view-{modeOption}" class="text-sm">
-                    {VIEW_MODE_LABELS[modeOption]}
-                  </label>
-                  <Switch.Root
-                    id="collection-view-{modeOption}"
-                    checked={collectionGeneralViewSettings.enabled_views.includes(modeOption)}
-                    onCheckedChange={(checked) => toggleCollectionEnabledView(modeOption, checked)}
-                    disabled={collectionDefaultView === modeOption &&
-                      collectionGeneralViewSettings.enabled_views.length === 1}
-                  />
-                </div>
-              {/each}
-            </div>
-          {/if}
-        </div>
-      {/snippet}
-
-      {#snippet tableSettings(mode: "personal" | "collection")}
-        <div class="space-y-4">
-          <div class="flex items-center justify-between gap-3">
-            <div>
-              <p class="text-sm font-medium">Table columns</p>
-              <p class="text-xs text-muted-foreground">
-                Choose columns, reorder the visible ones, pin what should stay in view, and tune
-                widths where needed.
-              </p>
-            </div>
-            <Button
-              variant="ghost"
-              size="sm"
-              class="h-7 px-2 text-xs"
-              onclick={mode === "personal"
-                ? resetUserTableColumnWidths
-                : resetCollectionTableColumnWidths}
-            >
-              Reset widths
-            </Button>
-          </div>
-
-          {#if mode === "personal"}
-            <div class="space-y-4 rounded-md border p-3">
-              <div class="space-y-2">
-                <span class="text-sm font-medium">Admin table density</span>
-                <p class="text-xs text-muted-foreground">
-                  Used for entry tables unless this collection has its own personal override.
+    <Dialog.Body>
+      <div class="space-y-4">
+        {#snippet generalSettings(mode: "personal" | "collection")}
+          <div class="space-y-4">
+            <div class="flex items-center justify-between gap-3">
+              <div>
+                <p class="text-sm font-medium">
+                  {mode === "personal" ? "General" : "Collection general"}
                 </p>
-                <Select.Root
-                  type="single"
-                  value={globalTableDensity}
-                  onValueChange={(value) => {
-                    if (
-                      !value ||
-                      (value !== "compact" && value !== "default" && value !== "comfortable")
-                    )
-                      return;
-                    setGlobalTableDensity(value);
-                  }}
-                >
-                  <Select.Trigger>
-                    {globalTableDensity === "compact"
-                      ? "Compact"
-                      : globalTableDensity === "comfortable"
-                        ? "Comfortable"
-                        : "Default"}
-                  </Select.Trigger>
-                  <Select.Content>
-                    <Select.Item value="compact">Compact</Select.Item>
-                    <Select.Item value="default">Default</Select.Item>
-                    <Select.Item value="comfortable">Comfortable</Select.Item>
-                  </Select.Content>
-                </Select.Root>
-              </div>
-
-              <div class="space-y-2">
-                <span class="text-sm font-medium">This collection</span>
                 <p class="text-xs text-muted-foreground">
-                  Override the global density only for this collection if you want a different scan
-                  rhythm here.
+                  Choose the main field, default view, and the views available in this collection.
                 </p>
-                <Select.Root
-                  type="single"
-                  value={currentPersonalTableDensityOverride() || "__global__"}
-                  onValueChange={(value) => {
-                    if (!value) return;
-                    if (value === "__global__") {
-                      setPersonalTableDensityOverride("");
-                      return;
-                    }
-                    if (value !== "compact" && value !== "default" && value !== "comfortable")
-                      return;
-                    setPersonalTableDensityOverride(value);
-                  }}
+              </div>
+              {#if mode === "personal"}
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  class="h-7 px-2 text-xs"
+                  onclick={resetUserViewPreference}
+                  disabled={!hasUserViewOverride || loadingViewPreference}
                 >
-                  <Select.Trigger>
-                    {currentPersonalTableDensityOverride() === "compact"
-                      ? "Compact"
-                      : currentPersonalTableDensityOverride() === "comfortable"
-                        ? "Comfortable"
-                        : currentPersonalTableDensityOverride() === "default"
-                          ? "Default"
-                          : `Use global (${
-                              globalTableDensity === "compact"
-                                ? "Compact"
-                                : globalTableDensity === "comfortable"
-                                  ? "Comfortable"
-                                  : "Default"
-                            })`}
-                  </Select.Trigger>
-                  <Select.Content>
-                    <Select.Item value="__global__">Use global</Select.Item>
-                    <Select.Item value="compact">Compact</Select.Item>
-                    <Select.Item value="default">Default</Select.Item>
-                    <Select.Item value="comfortable">Comfortable</Select.Item>
-                  </Select.Content>
-                </Select.Root>
-              </div>
+                  {loadingViewPreference ? "Loading..." : "Reset my view"}
+                </Button>
+              {:else}
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  class="h-7 px-2 text-xs"
+                  onclick={resetCollectionViewDefaults}
+                  disabled={savingCollectionViewConfig}
+                >
+                  Reset to system
+                </Button>
+              {/if}
             </div>
-          {/if}
 
-          {#each tableSettingsColumnsForMode(mode) as column}
-            {@const isVisible = (
-              mode === "personal" ? visibleTableColumnKeys : currentTableOrderForMode("collection")
-            ).includes(column.key)}
-            {@const isPinned = currentPinnedColumnsForMode(mode).includes(column.key)}
-            <div
-              class={`space-y-2 rounded-md border p-3 transition-colors ${draggingTableSettingsColumn?.mode === mode && draggingTableSettingsColumn?.columnKey === column.key ? "border-primary/60 bg-primary/5 opacity-70" : ""}`}
-              role="listitem"
-              data-table-settings-row
-              ondragover={(event) => allowTableSettingsDrop(mode, column.key, event)}
-              ondragenter={(event) => allowTableSettingsDrop(mode, column.key, event)}
-              ondrop={(event) => dropTableSettingsColumn(mode, column.key, event)}
-            >
-              <div class="flex items-start justify-between gap-3">
-                <div class="flex min-w-0 items-start gap-2">
-                  <Tooltip.Root>
-                    <Tooltip.Trigger>
-                      {#snippet child({ props })}
-                        <button
-                          {...props}
-                          type="button"
-                          class={`mt-0.5 inline-flex size-7 shrink-0 items-center justify-center rounded-md border text-muted-foreground ${isVisible && column.key !== "title" ? "cursor-grab hover:bg-muted" : "cursor-not-allowed opacity-40"}`}
-                          draggable={isVisible && column.key !== "title"}
-                          ondragstart={(event) => beginTableSettingsDrag(mode, column.key, event)}
-                          ondragend={endTableSettingsDrag}
-                          disabled={!isVisible || column.key === "title"}
-                          aria-label={isVisible && column.key !== "title"
-                            ? "Drag to reorder visible columns"
-                            : "Show this column to reorder it"}
-                        >
-                          <GripVertical class="size-4" />
-                        </button>
-                      {/snippet}
-                    </Tooltip.Trigger>
-                    <Tooltip.Content>
-                      {isVisible && column.key !== "title"
-                        ? "Drag to reorder visible columns"
-                        : "Show this column to reorder it"}
-                    </Tooltip.Content>
-                  </Tooltip.Root>
-                  <Tooltip.Root>
-                    <Tooltip.Trigger>
-                      {#snippet child({ props })}
-                        <button
-                          {...props}
-                          type="button"
-                          class={`mt-0.5 inline-flex size-7 shrink-0 items-center justify-center rounded-md border ${isPinned ? "border-primary bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:bg-muted"} ${!isVisible ? "cursor-not-allowed opacity-40" : ""}`}
-                          aria-pressed={isPinned}
-                          aria-label={isPinned ? "Unpin column" : "Pin column"}
-                          onclick={() => togglePinnedTableColumn(mode, column.key, !isPinned)}
-                          disabled={!isVisible}
-                        >
-                          <Pin class="size-4" />
-                        </button>
-                      {/snippet}
-                    </Tooltip.Trigger>
-                    <Tooltip.Content>{isPinned ? "Unpin column" : "Pin column"}</Tooltip.Content>
-                  </Tooltip.Root>
-                  <div class="min-w-0 space-y-1">
-                    <div class="flex min-w-0 items-center gap-2">
-                      <p class="truncate text-sm font-medium">{column.label}</p>
-                      {#if isPinned}
-                        <span
-                          class="shrink-0 rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-primary"
-                        >
-                          Pinned
-                        </span>
-                      {/if}
-                    </div>
-                    {#if column.description}
-                      <p class="text-xs text-muted-foreground">{column.description}</p>
-                    {/if}
-                    {#if isVisible}
-                      <div class="flex items-center gap-2 pt-1">
-                        <span
-                          class="shrink-0 text-[11px] font-medium uppercase tracking-wide text-muted-foreground"
-                        >
-                          Width
-                        </span>
-                        <Input
-                          type="number"
-                          min="96"
-                          max="720"
-                          step="8"
-                          class="h-8 w-24"
-                          value={String(currentTableColumnWidthForMode(mode, column))}
-                          onchange={(event) =>
-                            setTableColumnWidth(
-                              mode,
-                              column.key,
-                              (event.currentTarget as HTMLInputElement).value,
-                            )}
-                        />
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          class="h-8 px-2 text-xs"
-                          disabled={!hasExplicitTableColumnWidthForMode(mode, column.key)}
-                          onclick={() => clearTableColumnWidth(mode, column.key)}
-                        >
-                          Auto
-                        </Button>
-                      </div>
-                    {/if}
-                  </div>
-                </div>
-                <Switch.Root
-                  checked={isVisible}
-                  onCheckedChange={(checked) =>
-                    mode === "personal"
-                      ? toggleTableColumn(column.key, checked)
-                      : toggleCollectionDefaultColumn(column.key, checked)}
-                  disabled={column.alwaysVisible}
-                />
-              </div>
-            </div>
-          {/each}
-        </div>
-      {/snippet}
-
-      {#snippet layoutSettings(view: "list" | "grid" | "kanban", mode: "personal" | "collection")}
-        <div class="space-y-4">
-          <div>
-            <p class="text-sm font-medium">{VIEW_MODE_LABELS[view]} layout</p>
-            <p class="text-xs text-muted-foreground">
-              Choose the secondary field and which entry details appear in this view.
-            </p>
-          </div>
-
-          <div class="space-y-2">
-            <span class="text-sm font-medium">Secondary field</span>
-            <Select.Root
-              type="single"
-              value={(mode === "personal"
-                ? view === "list"
-                  ? normalizedUserViewPreference.list?.secondary_field
-                  : view === "grid"
-                    ? normalizedUserViewPreference.grid?.secondary_field
-                    : normalizedUserViewPreference.kanban?.secondary_field
-                : view === "list"
-                  ? collectionViewDraft.list?.secondary_field
-                  : view === "grid"
-                    ? collectionViewDraft.grid?.secondary_field
-                    : collectionViewDraft.kanban?.secondary_field) || "__auto__"}
-              onValueChange={(value) => {
-                if (!value) return;
-                if (mode === "personal") {
-                  setUserSecondaryField(view, value === "__auto__" ? "" : value);
-                } else {
-                  setCollectionSecondaryField(view, value === "__auto__" ? "" : value);
-                }
-              }}
-            >
-              <Select.Trigger>
-                {#if mode === "personal"}
-                  {(
-                    view === "list"
-                      ? normalizedUserViewPreference.list?.secondary_field
-                      : view === "grid"
-                        ? normalizedUserViewPreference.grid?.secondary_field
-                        : normalizedUserViewPreference.kanban?.secondary_field
-                  )
-                    ? fieldDefinition(
-                        (view === "list"
-                          ? normalizedUserViewPreference.list?.secondary_field
-                          : view === "grid"
-                            ? normalizedUserViewPreference.grid?.secondary_field
-                            : normalizedUserViewPreference.kanban?.secondary_field)!,
-                      )?.label ||
-                      humanizeFieldName(
-                        (view === "list"
-                          ? normalizedUserViewPreference.list?.secondary_field
-                          : view === "grid"
-                            ? normalizedUserViewPreference.grid?.secondary_field
-                            : normalizedUserViewPreference.kanban?.secondary_field)!,
-                      )
-                    : `Automatic (${fieldDefinition(resolveSecondaryFieldForView(view, normalizedCollectionViewSettings, normalizedUserViewPreference, schemaFields, resolvedPrimaryField))?.label || humanizeFieldName(resolveSecondaryFieldForView(view, normalizedCollectionViewSettings, normalizedUserViewPreference, schemaFields, resolvedPrimaryField))})`}
-                {:else}
-                  {(
-                    view === "list"
-                      ? collectionViewDraft.list?.secondary_field
-                      : view === "grid"
-                        ? collectionViewDraft.grid?.secondary_field
-                        : collectionViewDraft.kanban?.secondary_field
-                  )
-                    ? fieldDefinition(
-                        (view === "list"
-                          ? collectionViewDraft.list?.secondary_field
-                          : view === "grid"
-                            ? collectionViewDraft.grid?.secondary_field
-                            : collectionViewDraft.kanban?.secondary_field)!,
-                      )?.label ||
-                      humanizeFieldName(
-                        (view === "list"
-                          ? collectionViewDraft.list?.secondary_field
-                          : view === "grid"
-                            ? collectionViewDraft.grid?.secondary_field
-                            : collectionViewDraft.kanban?.secondary_field)!,
-                      )
-                    : `Automatic (${fieldDefinition(resolveSecondaryPreviewField(schemaFields, resolveConfiguredPrimaryField(collectionViewDraft.general?.primary_field ?? "", schemaFields) ?? automaticPrimaryField))?.label || humanizeFieldName(resolveSecondaryPreviewField(schemaFields, resolveConfiguredPrimaryField(collectionViewDraft.general?.primary_field ?? "", schemaFields) ?? automaticPrimaryField))})`}
-                {/if}
-              </Select.Trigger>
-              <Select.Content>
-                <Select.Item value="__auto__">Automatic</Select.Item>
-                {#each schemaFields as field}
-                  <Select.Item value={field.name}>
-                    {field.label || humanizeFieldName(field.name)}
-                  </Select.Item>
-                {/each}
-              </Select.Content>
-            </Select.Root>
-          </div>
-
-          <div class="space-y-3">
-            <span class="text-sm font-medium">Visible details</span>
-            {#each configurableViewFields as column}
-              <div class="flex items-start justify-between gap-3">
-                <div class="space-y-1">
-                  <p class="text-sm font-medium">{column.label}</p>
-                  {#if column.description}
-                    <p class="text-xs text-muted-foreground">{column.description}</p>
-                  {/if}
-                </div>
-                <Switch.Root
-                  checked={mode === "personal"
-                    ? view === "list"
-                      ? resolvedListVisibleFields.some((item) => item === column.key)
-                      : view === "grid"
-                        ? resolvedGridVisibleFields.some((item) => item === column.key)
-                        : resolvedKanbanVisibleFields.some((item) => item === column.key)
-                    : view === "list"
-                      ? (collectionViewDraft.list?.visible_fields ?? []).some(
-                          (item) => item === column.key,
-                        )
-                      : view === "grid"
-                        ? (collectionViewDraft.grid?.visible_fields ?? []).some(
-                            (item) => item === column.key,
-                          )
-                        : (collectionViewDraft.kanban?.visible_fields ?? []).some(
-                            (item) => item === column.key,
-                          )}
-                  onCheckedChange={(checked) =>
-                    mode === "personal"
-                      ? updateUserVisibleFields(view, column.key, checked)
-                      : toggleCollectionVisibleFields(view, column.key, checked)}
-                />
-              </div>
-            {/each}
-          </div>
-
-          {#if view === "kanban"}
             <div class="space-y-2">
-              <span class="text-sm font-medium">Group by</span>
+              <span class="text-sm font-medium">Primary field</span>
               <Select.Root
                 type="single"
-                value={mode === "personal"
-                  ? resolvedKanbanGroupField
-                  : collectionViewDraft.kanban?.group_by || "status"}
+                value={(mode === "personal"
+                  ? userGeneralViewSettings.primary_field
+                  : collectionGeneralViewSettings.primary_field) || "__auto__"}
                 onValueChange={(value) => {
                   if (!value) return;
-                  if (mode === "personal") setUserKanbanGroupField(value as KanbanGroupKey);
-                  else setCollectionKanbanGroupField(value as KanbanGroupKey);
+                  if (mode === "personal") {
+                    setUserPrimaryField(value === "__auto__" ? "" : value);
+                  } else {
+                    setCollectionPrimaryField(value === "__auto__" ? "" : value);
+                  }
                 }}
               >
                 <Select.Trigger>
-                  {kanbanGroupableFields.find(
-                    (field) =>
-                      field.name ===
-                      (mode === "personal"
-                        ? resolvedKanbanGroupField
-                        : collectionViewDraft.kanban?.group_by || "status"),
-                  )?.label ??
-                    (mode === "personal"
-                      ? resolvedKanbanGroupField
-                      : collectionViewDraft.kanban?.group_by || "status")}
+                  {#if mode === "personal"}
+                    {userGeneralViewSettings.primary_field
+                      ? fieldDefinition(userGeneralViewSettings.primary_field)?.label ||
+                        humanizeFieldName(userGeneralViewSettings.primary_field)
+                      : `Automatic (${automaticPrimaryFieldLabel})`}
+                  {:else}
+                    {collectionGeneralViewSettings.primary_field
+                      ? fieldDefinition(collectionGeneralViewSettings.primary_field)?.label ||
+                        humanizeFieldName(collectionGeneralViewSettings.primary_field)
+                      : `Automatic (${automaticPrimaryFieldLabel})`}
+                  {/if}
                 </Select.Trigger>
                 <Select.Content>
-                  {#each kanbanGroupableFields as field}
-                    <Select.Item value={field.name}>{field.label}</Select.Item>
+                  <Select.Item value="__auto__">Automatic ({automaticPrimaryFieldLabel})</Select.Item>
+                  {#each schemaFields as field}
+                    <Select.Item value={field.name}>
+                      {field.label || humanizeFieldName(field.name)}
+                    </Select.Item>
                   {/each}
                 </Select.Content>
               </Select.Root>
             </div>
 
             <div class="space-y-2">
+              <span class="text-sm font-medium">
+                {mode === "personal" ? "Preferred view" : "Default view"}
+              </span>
+              <Select.Root
+                type="single"
+                value={(mode === "personal"
+                  ? userGeneralViewSettings.preferred_view || viewMode
+                  : collectionDefaultView) as string}
+                onValueChange={(value) => {
+                  if (!value) return;
+                  if (mode === "personal") {
+                    setViewMode(value as ViewMode);
+                  } else {
+                    setCollectionDefaultView(value as ViewMode);
+                  }
+                }}
+              >
+                <Select.Trigger>
+                  {VIEW_MODE_LABELS[
+                    mode === "personal"
+                      ? ((userGeneralViewSettings.preferred_view || viewMode) as ViewMode)
+                      : collectionDefaultView
+                  ]}
+                </Select.Trigger>
+                <Select.Content>
+                  {#each mode === "personal" ? enabledViewModes : collectionGeneralViewSettings.enabled_views as modeOption}
+                    <Select.Item value={modeOption}>{VIEW_MODE_LABELS[modeOption]}</Select.Item>
+                  {/each}
+                </Select.Content>
+              </Select.Root>
+            </div>
+
+            {#if mode === "collection"}
+              <div class="space-y-3">
+                <span class="text-sm font-medium">Available views</span>
+                {#each ALL_VIEW_MODES as modeOption}
+                  <div class="flex items-center justify-between">
+                    <label for="collection-view-{modeOption}" class="text-sm">
+                      {VIEW_MODE_LABELS[modeOption]}
+                    </label>
+                    <Switch.Root
+                      id="collection-view-{modeOption}"
+                      checked={collectionGeneralViewSettings.enabled_views.includes(modeOption)}
+                      onCheckedChange={(checked) => toggleCollectionEnabledView(modeOption, checked)}
+                      disabled={collectionDefaultView === modeOption &&
+                        collectionGeneralViewSettings.enabled_views.length === 1}
+                    />
+                  </div>
+                {/each}
+              </div>
+            {/if}
+          </div>
+        {/snippet}
+
+        {#snippet tableSettings(mode: "personal" | "collection")}
+          <div class="space-y-4">
+            <div class="flex items-center justify-between gap-3">
+              <div>
+                <p class="text-sm font-medium">Table columns</p>
+                <p class="text-xs text-muted-foreground">
+                  Choose columns, reorder the visible ones, pin what should stay in view, and tune
+                  widths where needed.
+                </p>
+              </div>
+              <Button
+                variant="ghost"
+                size="sm"
+                class="h-7 px-2 text-xs"
+                onclick={mode === "personal"
+                  ? resetUserTableColumnWidths
+                  : resetCollectionTableColumnWidths}
+              >
+                Reset widths
+              </Button>
+            </div>
+
+            {#if mode === "personal"}
+              <div class="space-y-4 rounded-md border p-3">
+                <div class="space-y-2">
+                  <span class="text-sm font-medium">Admin table density</span>
+                  <p class="text-xs text-muted-foreground">
+                    Used for entry tables unless this collection has its own personal override.
+                  </p>
+                  <Select.Root
+                    type="single"
+                    value={globalTableDensity}
+                    onValueChange={(value) => {
+                      if (
+                        !value ||
+                        (value !== "compact" && value !== "default" && value !== "comfortable")
+                      )
+                        return;
+                      setGlobalTableDensity(value);
+                    }}
+                  >
+                    <Select.Trigger>
+                      {globalTableDensity === "compact"
+                        ? "Compact"
+                        : globalTableDensity === "comfortable"
+                          ? "Comfortable"
+                          : "Default"}
+                    </Select.Trigger>
+                    <Select.Content>
+                      <Select.Item value="compact">Compact</Select.Item>
+                      <Select.Item value="default">Default</Select.Item>
+                      <Select.Item value="comfortable">Comfortable</Select.Item>
+                    </Select.Content>
+                  </Select.Root>
+                </div>
+
+                <div class="space-y-2">
+                  <span class="text-sm font-medium">This collection</span>
+                  <p class="text-xs text-muted-foreground">
+                    Override the global density only for this collection if you want a different scan
+                    rhythm here.
+                  </p>
+                  <Select.Root
+                    type="single"
+                    value={currentPersonalTableDensityOverride() || "__global__"}
+                    onValueChange={(value) => {
+                      if (!value) return;
+                      if (value === "__global__") {
+                        setPersonalTableDensityOverride("");
+                        return;
+                      }
+                      if (value !== "compact" && value !== "default" && value !== "comfortable")
+                        return;
+                      setPersonalTableDensityOverride(value);
+                    }}
+                  >
+                    <Select.Trigger>
+                      {currentPersonalTableDensityOverride() === "compact"
+                        ? "Compact"
+                        : currentPersonalTableDensityOverride() === "comfortable"
+                          ? "Comfortable"
+                          : currentPersonalTableDensityOverride() === "default"
+                            ? "Default"
+                            : `Use global (${
+                                globalTableDensity === "compact"
+                                  ? "Compact"
+                                  : globalTableDensity === "comfortable"
+                                    ? "Comfortable"
+                                    : "Default"
+                              })`}
+                    </Select.Trigger>
+                    <Select.Content>
+                      <Select.Item value="__global__">Use global</Select.Item>
+                      <Select.Item value="compact">Compact</Select.Item>
+                      <Select.Item value="default">Default</Select.Item>
+                      <Select.Item value="comfortable">Comfortable</Select.Item>
+                    </Select.Content>
+                  </Select.Root>
+                </div>
+              </div>
+            {/if}
+
+            {#each tableSettingsColumnsForMode(mode) as column}
+              {@const isVisible = (
+                mode === "personal" ? visibleTableColumnKeys : currentTableOrderForMode("collection")
+              ).includes(column.key)}
+              {@const isPinned = currentPinnedColumnsForMode(mode).includes(column.key)}
+              <div
+                class={`space-y-2 rounded-md border p-3 transition-colors ${draggingTableSettingsColumn?.mode === mode && draggingTableSettingsColumn?.columnKey === column.key ? "border-primary/60 bg-primary/5 opacity-70" : ""}`}
+                role="listitem"
+                data-table-settings-row
+                ondragover={(event) => allowTableSettingsDrop(mode, column.key, event)}
+                ondragenter={(event) => allowTableSettingsDrop(mode, column.key, event)}
+                ondrop={(event) => dropTableSettingsColumn(mode, column.key, event)}
+              >
+                <div class="flex items-start justify-between gap-3">
+                  <div class="flex min-w-0 items-start gap-2">
+                    <Tooltip.Root>
+                      <Tooltip.Trigger>
+                        {#snippet child({ props })}
+                          <button
+                            {...props}
+                            type="button"
+                            class={`mt-0.5 inline-flex size-7 shrink-0 items-center justify-center rounded-md border text-muted-foreground ${isVisible && column.key !== "title" ? "cursor-grab hover:bg-muted" : "cursor-not-allowed opacity-40"}`}
+                            draggable={isVisible && column.key !== "title"}
+                            ondragstart={(event) => beginTableSettingsDrag(mode, column.key, event)}
+                            ondragend={endTableSettingsDrag}
+                            disabled={!isVisible || column.key === "title"}
+                            aria-label={isVisible && column.key !== "title"
+                              ? "Drag to reorder visible columns"
+                              : "Show this column to reorder it"}
+                          >
+                            <GripVertical class="size-4" />
+                          </button>
+                        {/snippet}
+                      </Tooltip.Trigger>
+                      <Tooltip.Content>
+                        {isVisible && column.key !== "title"
+                          ? "Drag to reorder visible columns"
+                          : "Show this column to reorder it"}
+                      </Tooltip.Content>
+                    </Tooltip.Root>
+                    <Tooltip.Root>
+                      <Tooltip.Trigger>
+                        {#snippet child({ props })}
+                          <button
+                            {...props}
+                            type="button"
+                            class={`mt-0.5 inline-flex size-7 shrink-0 items-center justify-center rounded-md border ${isPinned ? "border-primary bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:bg-muted"} ${!isVisible ? "cursor-not-allowed opacity-40" : ""}`}
+                            aria-pressed={isPinned}
+                            aria-label={isPinned ? "Unpin column" : "Pin column"}
+                            onclick={() => togglePinnedTableColumn(mode, column.key, !isPinned)}
+                            disabled={!isVisible}
+                          >
+                            <Pin class="size-4" />
+                          </button>
+                        {/snippet}
+                      </Tooltip.Trigger>
+                      <Tooltip.Content>{isPinned ? "Unpin column" : "Pin column"}</Tooltip.Content>
+                    </Tooltip.Root>
+                    <div class="min-w-0 space-y-1">
+                      <div class="flex min-w-0 items-center gap-2">
+                        <p class="truncate text-sm font-medium">{column.label}</p>
+                        {#if isPinned}
+                          <span
+                            class="shrink-0 rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wide text-primary"
+                          >
+                            Pinned
+                          </span>
+                        {/if}
+                      </div>
+                      {#if column.description}
+                        <p class="text-xs text-muted-foreground">{column.description}</p>
+                      {/if}
+                      {#if isVisible}
+                        <div class="flex items-center gap-2 pt-1">
+                          <span
+                            class="shrink-0 text-[11px] font-medium uppercase tracking-wide text-muted-foreground"
+                          >
+                            Width
+                          </span>
+                          <Input
+                            type="number"
+                            min="96"
+                            max="720"
+                            step="8"
+                            class="h-8 w-24"
+                            value={String(currentTableColumnWidthForMode(mode, column))}
+                            onchange={(event) =>
+                              setTableColumnWidth(
+                                mode,
+                                column.key,
+                                (event.currentTarget as HTMLInputElement).value,
+                              )}
+                          />
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            class="h-8 px-2 text-xs"
+                            disabled={!hasExplicitTableColumnWidthForMode(mode, column.key)}
+                            onclick={() => clearTableColumnWidth(mode, column.key)}
+                          >
+                            Auto
+                          </Button>
+                        </div>
+                      {/if}
+                    </div>
+                  </div>
+                  <Switch.Root
+                    checked={isVisible}
+                    onCheckedChange={(checked) =>
+                      mode === "personal"
+                        ? toggleTableColumn(column.key, checked)
+                        : toggleCollectionDefaultColumn(column.key, checked)}
+                    disabled={column.alwaysVisible}
+                  />
+                </div>
+              </div>
+            {/each}
+          </div>
+        {/snippet}
+
+        {#snippet layoutSettings(view: "list" | "grid" | "kanban", mode: "personal" | "collection")}
+          <div class="space-y-4">
+            <div>
+              <p class="text-sm font-medium">{VIEW_MODE_LABELS[view]} layout</p>
+              <p class="text-xs text-muted-foreground">
+                Choose the secondary field and which entry details appear in this view.
+              </p>
+            </div>
+
+            <div class="space-y-2">
+              <span class="text-sm font-medium">Secondary field</span>
+              <Select.Root
+                type="single"
+                value={(mode === "personal"
+                  ? view === "list"
+                    ? normalizedUserViewPreference.list?.secondary_field
+                    : view === "grid"
+                      ? normalizedUserViewPreference.grid?.secondary_field
+                      : normalizedUserViewPreference.kanban?.secondary_field
+                  : view === "list"
+                    ? collectionViewDraft.list?.secondary_field
+                    : view === "grid"
+                      ? collectionViewDraft.grid?.secondary_field
+                      : collectionViewDraft.kanban?.secondary_field) || "__auto__"}
+                onValueChange={(value) => {
+                  if (!value) return;
+                  if (mode === "personal") {
+                    setUserSecondaryField(view, value === "__auto__" ? "" : value);
+                  } else {
+                    setCollectionSecondaryField(view, value === "__auto__" ? "" : value);
+                  }
+                }}
+              >
+                <Select.Trigger>
+                  {#if mode === "personal"}
+                    {(
+                      view === "list"
+                        ? normalizedUserViewPreference.list?.secondary_field
+                        : view === "grid"
+                          ? normalizedUserViewPreference.grid?.secondary_field
+                          : normalizedUserViewPreference.kanban?.secondary_field
+                    )
+                      ? fieldDefinition(
+                          (view === "list"
+                            ? normalizedUserViewPreference.list?.secondary_field
+                            : view === "grid"
+                              ? normalizedUserViewPreference.grid?.secondary_field
+                              : normalizedUserViewPreference.kanban?.secondary_field)!,
+                        )?.label ||
+                        humanizeFieldName(
+                          (view === "list"
+                            ? normalizedUserViewPreference.list?.secondary_field
+                            : view === "grid"
+                              ? normalizedUserViewPreference.grid?.secondary_field
+                              : normalizedUserViewPreference.kanban?.secondary_field)!,
+                        )
+                      : `Automatic (${fieldDefinition(resolveSecondaryFieldForView(view, normalizedCollectionViewSettings, normalizedUserViewPreference, schemaFields, resolvedPrimaryField))?.label || humanizeFieldName(resolveSecondaryFieldForView(view, normalizedCollectionViewSettings, normalizedUserViewPreference, schemaFields, resolvedPrimaryField))})`}
+                  {:else}
+                    {(
+                      view === "list"
+                        ? collectionViewDraft.list?.secondary_field
+                        : view === "grid"
+                          ? collectionViewDraft.grid?.secondary_field
+                          : collectionViewDraft.kanban?.secondary_field
+                    )
+                      ? fieldDefinition(
+                          (view === "list"
+                            ? collectionViewDraft.list?.secondary_field
+                            : view === "grid"
+                              ? collectionViewDraft.grid?.secondary_field
+                              : collectionViewDraft.kanban?.secondary_field)!,
+                        )?.label ||
+                        humanizeFieldName(
+                          (view === "list"
+                            ? collectionViewDraft.list?.secondary_field
+                            : view === "grid"
+                              ? collectionViewDraft.grid?.secondary_field
+                              : collectionViewDraft.kanban?.secondary_field)!,
+                        )
+                      : `Automatic (${fieldDefinition(resolveSecondaryPreviewField(schemaFields, resolveConfiguredPrimaryField(collectionViewDraft.general?.primary_field ?? "", schemaFields) ?? automaticPrimaryField))?.label || humanizeFieldName(resolveSecondaryPreviewField(schemaFields, resolveConfiguredPrimaryField(collectionViewDraft.general?.primary_field ?? "", schemaFields) ?? automaticPrimaryField))})`}
+                  {/if}
+                </Select.Trigger>
+                <Select.Content>
+                  <Select.Item value="__auto__">Automatic</Select.Item>
+                  {#each schemaFields as field}
+                    <Select.Item value={field.name}>
+                      {field.label || humanizeFieldName(field.name)}
+                    </Select.Item>
+                  {/each}
+                </Select.Content>
+              </Select.Root>
+            </div>
+
+            <div class="space-y-3">
+              <span class="text-sm font-medium">Visible details</span>
+              {#each configurableViewFields as column}
+                <div class="flex items-start justify-between gap-3">
+                  <div class="space-y-1">
+                    <p class="text-sm font-medium">{column.label}</p>
+                    {#if column.description}
+                      <p class="text-xs text-muted-foreground">{column.description}</p>
+                    {/if}
+                  </div>
+                  <Switch.Root
+                    checked={mode === "personal"
+                      ? view === "list"
+                        ? resolvedListVisibleFields.some((item) => item === column.key)
+                        : view === "grid"
+                          ? resolvedGridVisibleFields.some((item) => item === column.key)
+                          : resolvedKanbanVisibleFields.some((item) => item === column.key)
+                      : view === "list"
+                        ? (collectionViewDraft.list?.visible_fields ?? []).some(
+                            (item) => item === column.key,
+                          )
+                        : view === "grid"
+                          ? (collectionViewDraft.grid?.visible_fields ?? []).some(
+                              (item) => item === column.key,
+                            )
+                          : (collectionViewDraft.kanban?.visible_fields ?? []).some(
+                              (item) => item === column.key,
+                            )}
+                    onCheckedChange={(checked) =>
+                      mode === "personal"
+                        ? updateUserVisibleFields(view, column.key, checked)
+                        : toggleCollectionVisibleFields(view, column.key, checked)}
+                  />
+                </div>
+              {/each}
+            </div>
+
+            {#if view === "kanban"}
+              <div class="space-y-2">
+                <span class="text-sm font-medium">Group by</span>
+                <Select.Root
+                  type="single"
+                  value={mode === "personal"
+                    ? resolvedKanbanGroupField
+                    : collectionViewDraft.kanban?.group_by || "status"}
+                  onValueChange={(value) => {
+                    if (!value) return;
+                    if (mode === "personal") setUserKanbanGroupField(value as KanbanGroupKey);
+                    else setCollectionKanbanGroupField(value as KanbanGroupKey);
+                  }}
+                >
+                  <Select.Trigger>
+                    {kanbanGroupableFields.find(
+                      (field) =>
+                        field.name ===
+                        (mode === "personal"
+                          ? resolvedKanbanGroupField
+                          : collectionViewDraft.kanban?.group_by || "status"),
+                    )?.label ??
+                      (mode === "personal"
+                        ? resolvedKanbanGroupField
+                        : collectionViewDraft.kanban?.group_by || "status")}
+                  </Select.Trigger>
+                  <Select.Content>
+                    {#each kanbanGroupableFields as field}
+                      <Select.Item value={field.name}>{field.label}</Select.Item>
+                    {/each}
+                  </Select.Content>
+                </Select.Root>
+              </div>
+
+              <div class="space-y-2">
+                <span class="text-sm font-medium">Date field</span>
+                <Select.Root
+                  type="single"
+                  value={mode === "personal"
+                    ? resolvedKanbanDateField
+                    : ((collectionViewDraft.kanban?.date_field ||
+                        dateFieldFallback(schemaFields)) as string)}
+                  onValueChange={(value) => {
+                    if (!value) return;
+                    if (mode === "personal") setUserKanbanDateField(value as DateFieldKey);
+                    else setCollectionDateField("kanban", value as DateFieldKey);
+                  }}
+                >
+                  <Select.Trigger>
+                    {dateFieldLabel(
+                      mode === "personal"
+                        ? resolvedKanbanDateField
+                        : ((collectionViewDraft.kanban?.date_field ||
+                            dateFieldFallback(schemaFields)) as DateFieldKey),
+                    )}
+                  </Select.Trigger>
+                  <Select.Content>
+                    {#each dateFields as field}
+                      <Select.Item value={field.name}>{field.label}</Select.Item>
+                    {/each}
+                  </Select.Content>
+                </Select.Root>
+              </div>
+            {/if}
+          </div>
+        {/snippet}
+
+        {#snippet calendarSettings(mode: "personal" | "collection")}
+          <div class="space-y-4">
+            <div>
+              <p class="text-sm font-medium">Calendar layout</p>
+              <p class="text-xs text-muted-foreground">
+                Choose which date field places entries on the calendar.
+              </p>
+            </div>
+            <div class="space-y-2">
               <span class="text-sm font-medium">Date field</span>
               <Select.Root
                 type="single"
                 value={mode === "personal"
-                  ? resolvedKanbanDateField
-                  : ((collectionViewDraft.kanban?.date_field ||
+                  ? resolvedCalendarDateField
+                  : ((collectionViewDraft.calendar?.date_field ||
                       dateFieldFallback(schemaFields)) as string)}
                 onValueChange={(value) => {
                   if (!value) return;
-                  if (mode === "personal") setUserKanbanDateField(value as DateFieldKey);
-                  else setCollectionDateField("kanban", value as DateFieldKey);
+                  if (mode === "personal") setUserCalendarDateField(value as DateFieldKey);
+                  else setCollectionDateField("calendar", value as DateFieldKey);
                 }}
               >
                 <Select.Trigger>
                   {dateFieldLabel(
                     mode === "personal"
-                      ? resolvedKanbanDateField
-                      : ((collectionViewDraft.kanban?.date_field ||
+                      ? resolvedCalendarDateField
+                      : ((collectionViewDraft.calendar?.date_field ||
                           dateFieldFallback(schemaFields)) as DateFieldKey),
                   )}
                 </Select.Trigger>
@@ -5903,116 +5953,76 @@
                 </Select.Content>
               </Select.Root>
             </div>
-          {/if}
-        </div>
-      {/snippet}
-
-      {#snippet calendarSettings(mode: "personal" | "collection")}
-        <div class="space-y-4">
-          <div>
-            <p class="text-sm font-medium">Calendar layout</p>
-            <p class="text-xs text-muted-foreground">
-              Choose which date field places entries on the calendar.
-            </p>
           </div>
-          <div class="space-y-2">
-            <span class="text-sm font-medium">Date field</span>
-            <Select.Root
-              type="single"
-              value={mode === "personal"
-                ? resolvedCalendarDateField
-                : ((collectionViewDraft.calendar?.date_field ||
-                    dateFieldFallback(schemaFields)) as string)}
-              onValueChange={(value) => {
-                if (!value) return;
-                if (mode === "personal") setUserCalendarDateField(value as DateFieldKey);
-                else setCollectionDateField("calendar", value as DateFieldKey);
-              }}
-            >
-              <Select.Trigger>
-                {dateFieldLabel(
-                  mode === "personal"
-                    ? resolvedCalendarDateField
-                    : ((collectionViewDraft.calendar?.date_field ||
-                        dateFieldFallback(schemaFields)) as DateFieldKey),
-                )}
-              </Select.Trigger>
-              <Select.Content>
-                {#each dateFields as field}
-                  <Select.Item value={field.name}>{field.label}</Select.Item>
-                {/each}
-              </Select.Content>
-            </Select.Root>
-          </div>
-        </div>
-      {/snippet}
+        {/snippet}
 
-      {#snippet perViewTabs(mode: "personal" | "collection")}
-        {@const tabs = availableLayoutTabs(mode)}
-        <Tabs.Root
-          value={mode === "personal" ? personalLayoutTab : collectionLayoutTab}
-          onValueChange={(value) => {
-            if (mode === "personal") personalLayoutTab = value as LayoutSettingsTab;
-            else collectionLayoutTab = value as LayoutSettingsTab;
-          }}
-        >
-          <Tabs.List class="flex flex-wrap gap-1">
-            {#each tabs as tab}
-              <Tabs.Trigger value={tab}>{layoutSettingsTabLabel(tab)}</Tabs.Trigger>
-            {/each}
-          </Tabs.List>
-          {#if tabs.includes("general")}
-            <Tabs.Content value="general" class="mt-4">
-              {@render generalSettings(mode)}
-            </Tabs.Content>
-          {/if}
-          {#if tabs.includes("table")}
-            <Tabs.Content value="table" class="mt-4">
-              {@render tableSettings(mode)}
-            </Tabs.Content>
-          {/if}
-          {#if tabs.includes("list")}
-            <Tabs.Content value="list" class="mt-4">
-              {@render layoutSettings("list", mode)}
-            </Tabs.Content>
-          {/if}
-          {#if tabs.includes("grid")}
-            <Tabs.Content value="grid" class="mt-4">
-              {@render layoutSettings("grid", mode)}
-            </Tabs.Content>
-          {/if}
-          {#if tabs.includes("kanban")}
-            <Tabs.Content value="kanban" class="mt-4">
-              {@render layoutSettings("kanban", mode)}
-            </Tabs.Content>
-          {/if}
-          {#if tabs.includes("calendar")}
-            <Tabs.Content value="calendar" class="mt-4">
-              {@render calendarSettings(mode)}
-            </Tabs.Content>
-          {/if}
-        </Tabs.Root>
-      {/snippet}
+        {#snippet perViewTabs(mode: "personal" | "collection")}
+          {@const tabs = availableLayoutTabs(mode)}
+          <Tabs.Root
+            value={mode === "personal" ? personalLayoutTab : collectionLayoutTab}
+            onValueChange={(value) => {
+              if (mode === "personal") personalLayoutTab = value as LayoutSettingsTab;
+              else collectionLayoutTab = value as LayoutSettingsTab;
+            }}
+          >
+            <Tabs.List class="flex flex-wrap gap-1">
+              {#each tabs as tab}
+                <Tabs.Trigger value={tab}>{layoutSettingsTabLabel(tab)}</Tabs.Trigger>
+              {/each}
+            </Tabs.List>
+            {#if tabs.includes("general")}
+              <Tabs.Content value="general" class="mt-4">
+                {@render generalSettings(mode)}
+              </Tabs.Content>
+            {/if}
+            {#if tabs.includes("table")}
+              <Tabs.Content value="table" class="mt-4">
+                {@render tableSettings(mode)}
+              </Tabs.Content>
+            {/if}
+            {#if tabs.includes("list")}
+              <Tabs.Content value="list" class="mt-4">
+                {@render layoutSettings("list", mode)}
+              </Tabs.Content>
+            {/if}
+            {#if tabs.includes("grid")}
+              <Tabs.Content value="grid" class="mt-4">
+                {@render layoutSettings("grid", mode)}
+              </Tabs.Content>
+            {/if}
+            {#if tabs.includes("kanban")}
+              <Tabs.Content value="kanban" class="mt-4">
+                {@render layoutSettings("kanban", mode)}
+              </Tabs.Content>
+            {/if}
+            {#if tabs.includes("calendar")}
+              <Tabs.Content value="calendar" class="mt-4">
+                {@render calendarSettings(mode)}
+              </Tabs.Content>
+            {/if}
+          </Tabs.Root>
+        {/snippet}
 
-      {#if canManageCollectionDefaults}
-        <Tabs.Root value={viewSettingsTab} onValueChange={(value) => (viewSettingsTab = value)}>
-          <Tabs.List class="grid w-full grid-cols-2">
-            <Tabs.Trigger value="personal">My view</Tabs.Trigger>
-            <Tabs.Trigger value="collection">Collection defaults</Tabs.Trigger>
-          </Tabs.List>
-          <Tabs.Content value="personal" class="mt-4">
+        {#if canManageCollectionDefaults}
+          <Tabs.Root value={viewSettingsTab} onValueChange={(value) => (viewSettingsTab = value)}>
+            <Tabs.List class="grid w-full grid-cols-2">
+              <Tabs.Trigger value="personal">My view</Tabs.Trigger>
+              <Tabs.Trigger value="collection">Collection defaults</Tabs.Trigger>
+            </Tabs.List>
+            <Tabs.Content value="personal" class="mt-4">
+              {@render perViewTabs("personal")}
+            </Tabs.Content>
+            <Tabs.Content value="collection" class="mt-4">
+              {@render perViewTabs("collection")}
+            </Tabs.Content>
+          </Tabs.Root>
+        {:else}
+          <div class="mt-1">
             {@render perViewTabs("personal")}
-          </Tabs.Content>
-          <Tabs.Content value="collection" class="mt-4">
-            {@render perViewTabs("collection")}
-          </Tabs.Content>
-        </Tabs.Root>
-      {:else}
-        <div class="mt-1">
-          {@render perViewTabs("personal")}
-        </div>
-      {/if}
-    </div>
+          </div>
+        {/if}
+      </div>
+    </Dialog.Body>
 
     <Dialog.Footer>
       <Button variant="outline" onclick={closeViewConfig}>

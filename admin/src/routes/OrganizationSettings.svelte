@@ -399,133 +399,135 @@
         {:else}You’ll switch to the new organization as its owner, with a separate account and an explicit password.{/if}
       </Dialog.Description>
     </Dialog.Header>
-    <form class="space-y-4" onsubmit={submitAction}>
-      <fieldset disabled={busy} class="min-w-0 space-y-4">
-        <div class="space-y-2">
-          <label for="draft-name" class="text-sm font-medium">
-            {action === "template" ? "Template name" : "Organization name"}
-          </label>
-          <Input
-            id="draft-name"
-            bind:value={draftName}
-            oninput={(event) => {
-              if (!slugEdited) draftSlug = slugify(event.currentTarget.value);
-            }}
-            required
-          />
-        </div>
-        <div class="space-y-2">
-          <label for="draft-slug" class="text-sm font-medium">Slug</label>
-          <Input
-            id="draft-slug"
-            bind:value={draftSlug}
-            oninput={(event) => {
-              slugEdited = true;
-              draftSlug = event.currentTarget.value
-                .toLowerCase()
-                .replace(/[^a-z0-9-]/g, "-");
-            }}
-            onblur={() => {
-              draftSlug = slugify(draftSlug);
-            }}
-            pattern="[a-z0-9]+(-[a-z0-9]+)*"
-            title="Use lowercase letters, numbers, and single hyphens between words."
-            required
-            aria-describedby="draft-slug-help"
-          />
-          <p id="draft-slug-help" class="text-xs text-muted-foreground">
-            {action === "template"
-              ? "A unique template identifier."
-              : "A unique sign-in identifier. Cannot be changed later."}
-          </p>
-        </div>
-        <div class="space-y-2">
-          <label for="draft-description" class="text-sm font-medium">
-            Description <span class="font-normal text-muted-foreground">
-              (optional)
-            </span>
-          </label>
-          <textarea
-            id="draft-description"
-            bind:value={draftDescription}
-            rows="2"
-            class={textareaClass}></textarea>
-        </div>
-        {#if action !== "template"}
-          <div class="space-y-2"><label for="owner-email" class="text-sm font-medium">Owner email</label><Input id="owner-email" type="email" value={auth.user?.email ?? ""} readonly autocomplete="username" /></div>
-          <div class="space-y-2"><label for="owner-password" class="text-sm font-medium">Password for the new organization</label><Input id="owner-password" type="password" bind:value={draftPassword} required autocomplete="new-password" /><p class="text-xs text-muted-foreground">This is a separate account. Its password is independent of your current account.</p></div>
-          <div class="space-y-2"><label for="owner-password-confirm" class="text-sm font-medium">Confirm password</label><Input id="owner-password-confirm" type="password" bind:value={confirmPassword} required autocomplete="new-password" /></div>
-        {/if}
-        {#if action === "duplicate" || action === "template"}
-          <div class="divide-y rounded-md border px-3">
-            <div class="flex items-center justify-between gap-4 py-3">
-              <div>
-                <label for="include-spaces" class="text-sm font-medium">
-                  Include spaces
-                </label>
-                <p id="spaces-help" class="text-xs text-muted-foreground">
-                  Site settings, content, collections, roles, and two-factor
-                  policies. Copied spaces get new URLs.
-                </p>
-              </div>
-              <Switch
-                id="include-spaces"
-                bind:checked={includeSpaces}
-                aria-describedby="spaces-help"
-              />
-            </div>
-            {#if action === "duplicate"}
+    <form onsubmit={submitAction}>
+      <Dialog.Body>
+        <fieldset disabled={busy} class="min-w-0 space-y-4">
+          <div class="space-y-2">
+            <label for="draft-name" class="text-sm font-medium">
+              {action === "template" ? "Template name" : "Organization name"}
+            </label>
+            <Input
+              id="draft-name"
+              bind:value={draftName}
+              oninput={(event) => {
+                if (!slugEdited) draftSlug = slugify(event.currentTarget.value);
+              }}
+              required
+            />
+          </div>
+          <div class="space-y-2">
+            <label for="draft-slug" class="text-sm font-medium">Slug</label>
+            <Input
+              id="draft-slug"
+              bind:value={draftSlug}
+              oninput={(event) => {
+                slugEdited = true;
+                draftSlug = event.currentTarget.value
+                  .toLowerCase()
+                  .replace(/[^a-z0-9-]/g, "-");
+              }}
+              onblur={() => {
+                draftSlug = slugify(draftSlug);
+              }}
+              pattern="[a-z0-9]+(-[a-z0-9]+)*"
+              title="Use lowercase letters, numbers, and single hyphens between words."
+              required
+              aria-describedby="draft-slug-help"
+            />
+            <p id="draft-slug-help" class="text-xs text-muted-foreground">
+              {action === "template"
+                ? "A unique template identifier."
+                : "A unique sign-in identifier. Cannot be changed later."}
+            </p>
+          </div>
+          <div class="space-y-2">
+            <label for="draft-description" class="text-sm font-medium">
+              Description <span class="font-normal text-muted-foreground">
+                (optional)
+              </span>
+            </label>
+            <textarea
+              id="draft-description"
+              bind:value={draftDescription}
+              rows="2"
+              class={textareaClass}></textarea>
+          </div>
+          {#if action !== "template"}
+            <div class="space-y-2"><label for="owner-email" class="text-sm font-medium">Owner email</label><Input id="owner-email" type="email" value={auth.user?.email ?? ""} readonly autocomplete="username" /></div>
+            <div class="space-y-2"><label for="owner-password" class="text-sm font-medium">Password for the new organization</label><Input id="owner-password" type="password" bind:value={draftPassword} required autocomplete="new-password" /><p class="text-xs text-muted-foreground">This is a separate account. Its password is independent of your current account.</p></div>
+            <div class="space-y-2"><label for="owner-password-confirm" class="text-sm font-medium">Confirm password</label><Input id="owner-password-confirm" type="password" bind:value={confirmPassword} required autocomplete="new-password" /></div>
+          {/if}
+          {#if action === "duplicate" || action === "template"}
+            <div class="divide-y rounded-md border px-3">
               <div class="flex items-center justify-between gap-4 py-3">
                 <div>
-                  <label for="include-members" class="text-sm font-medium">
-                    Include members
+                  <label for="include-spaces" class="text-sm font-medium">
+                    Include spaces
                   </label>
-                  <p id="members-help" class="text-xs text-muted-foreground">
-                    Pending invitations. Members must accept and set a password before signing in.
+                  <p id="spaces-help" class="text-xs text-muted-foreground">
+                    Site settings, content, collections, roles, and two-factor
+                    policies. Copied spaces get new URLs.
                   </p>
                 </div>
                 <Switch
-                  id="include-members"
-                  bind:checked={includeMembers}
-                  aria-describedby="members-help"
+                  id="include-spaces"
+                  bind:checked={includeSpaces}
+                  aria-describedby="spaces-help"
                 />
               </div>
-            {/if}
-            <div class="flex items-center justify-between gap-4 py-3">
-              <div>
-                <label for="include-providers" class="text-sm font-medium">
-                  Include sign-in providers
-                </label>
-                <p id="providers-help" class="text-xs text-muted-foreground">
-                  Client IDs and provider settings only. Add secrets and enable
-                  providers after creation.
-                </p>
+              {#if action === "duplicate"}
+                <div class="flex items-center justify-between gap-4 py-3">
+                  <div>
+                    <label for="include-members" class="text-sm font-medium">
+                      Include members
+                    </label>
+                    <p id="members-help" class="text-xs text-muted-foreground">
+                      Pending invitations. Members must accept and set a password before signing in.
+                    </p>
+                  </div>
+                  <Switch
+                    id="include-members"
+                    bind:checked={includeMembers}
+                    aria-describedby="members-help"
+                  />
+                </div>
+              {/if}
+              <div class="flex items-center justify-between gap-4 py-3">
+                <div>
+                  <label for="include-providers" class="text-sm font-medium">
+                    Include sign-in providers
+                  </label>
+                  <p id="providers-help" class="text-xs text-muted-foreground">
+                    Client IDs and provider settings only. Add secrets and enable
+                    providers after creation.
+                  </p>
+                </div>
+                <Switch
+                  id="include-providers"
+                  bind:checked={includeProviders}
+                  aria-describedby="providers-help"
+                />
               </div>
-              <Switch
-                id="include-providers"
-                bind:checked={includeProviders}
-                aria-describedby="providers-help"
-              />
             </div>
-          </div>
-        {/if}
-        {#if includeSpaces && (action === "duplicate" || action === "template")}
-          <p class="text-xs text-muted-foreground">
-            Uploaded files and embedded links keep their original references.
-          </p>
-        {/if}
-        {#if action !== "template" && action !== "create"}<p
-            class="text-xs text-muted-foreground"
+          {/if}
+          {#if includeSpaces && (action === "duplicate" || action === "template")}
+            <p class="text-xs text-muted-foreground">
+              Uploaded files and embedded links keep their original references.
+            </p>
+          {/if}
+          {#if action !== "template" && action !== "create"}<p
+              class="text-xs text-muted-foreground"
+            >
+              Sessions, linked accounts, and two-factor setup are not copied.
+            </p>{/if}
+        </fieldset>
+        {#if actionError}<p
+            role="alert"
+            class="text-sm text-destructive [overflow-wrap:anywhere]"
           >
-            Sessions, linked accounts, and two-factor setup are not copied.
+            {actionError}
           </p>{/if}
-      </fieldset>
-      {#if actionError}<p
-          role="alert"
-          class="text-sm text-destructive [overflow-wrap:anywhere]"
-        >
-          {actionError}
-        </p>{/if}
+      </Dialog.Body>
       <Dialog.Footer>
         <Button
           variant="outline"

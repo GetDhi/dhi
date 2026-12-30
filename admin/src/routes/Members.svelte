@@ -529,41 +529,42 @@
       </Dialog.Description>
     </Dialog.Header>
     <form
-      class="space-y-4"
       onsubmit={(event) => {
         event.preventDefault();
         void mutate("add");
       }}
     >
-      <fieldset disabled={busy} class="min-w-0 space-y-4">
-        <div class="space-y-2">
-          <label for="member-email" class="text-sm font-medium">Email</label><Input
-            id="member-email"
-            type="email"
-            autocomplete="email"
-            bind:value={addEmail}
-            required
-          />
-        </div>
-        <div class="space-y-2">
-          <label for="member-role" class="text-sm font-medium">Role</label><select
-            id="member-role"
-            bind:value={addRole}
-            required
-            class="h-9 w-full min-w-0 rounded-md border bg-background px-2 text-sm"
-          >
-            <option value="" disabled>Select role</option>{#each assignableRoles as role}<option
-                value={role.name}
-              >
-                {role.label}
-              </option>{/each}
-          </select>
-          {#if roleDescription(addRole)}<p class="text-xs text-muted-foreground">
-              {roleDescription(addRole)}
-            </p>{/if}
-        </div>
-      </fieldset>
-      {#if actionError}<p role="alert" class="text-sm text-destructive">{actionError}</p>{/if}
+      <Dialog.Body>
+        <fieldset disabled={busy} class="min-w-0 space-y-4">
+          <div class="space-y-2">
+            <label for="member-email" class="text-sm font-medium">Email</label><Input
+              id="member-email"
+              type="email"
+              autocomplete="email"
+              bind:value={addEmail}
+              required
+            />
+          </div>
+          <div class="space-y-2">
+            <label for="member-role" class="text-sm font-medium">Role</label><select
+              id="member-role"
+              bind:value={addRole}
+              required
+              class="h-9 w-full min-w-0 rounded-md border bg-background px-2 text-sm"
+            >
+              <option value="" disabled>Select role</option>{#each assignableRoles as role}<option
+                  value={role.name}
+                >
+                  {role.label}
+                </option>{/each}
+            </select>
+            {#if roleDescription(addRole)}<p class="text-xs text-muted-foreground">
+                {roleDescription(addRole)}
+              </p>{/if}
+          </div>
+        </fieldset>
+        {#if actionError}<p role="alert" class="text-sm text-destructive">{actionError}</p>{/if}
+      </Dialog.Body>
       <Dialog.Footer>
         <Button variant="outline" disabled={busy} onclick={() => (showAdd = false)}>
           Cancel
@@ -598,55 +599,56 @@
       </Dialog.Description>
     </Dialog.Header>
     <form
-      class="min-w-0 space-y-4"
       onsubmit={(event) => {
         event.preventDefault();
         if (memberDialog) void mutate(memberDialog);
       }}
     >
-      {#if memberDialog === "remove"}<p class="text-sm">
-          They will lose access to this space. Their content will remain.
-        </p>
-      {:else if memberDialog === "role"}
-        <div class="space-y-2">
-          <label for="change-role" class="text-sm font-medium">Role</label><select
-            id="change-role"
-            bind:value={newRole}
-            disabled={busy}
-            class="h-9 w-full min-w-0 rounded-md border bg-background px-2 text-sm"
-          >
-            {#each assignableRoles as role}<option value={role.name}>{role.label}</option>{/each}
-          </select>{#if roleDescription(newRole)}<p class="text-xs text-muted-foreground">
-              {roleDescription(newRole)}
+      <Dialog.Body>
+        {#if memberDialog === "remove"}<p class="text-sm">
+            They will lose access to this space. Their content will remain.
+          </p>
+        {:else if memberDialog === "role"}
+          <div class="space-y-2">
+            <label for="change-role" class="text-sm font-medium">Role</label><select
+              id="change-role"
+              bind:value={newRole}
+              disabled={busy}
+              class="h-9 w-full min-w-0 rounded-md border bg-background px-2 text-sm"
+            >
+              {#each assignableRoles as role}<option value={role.name}>{role.label}</option>{/each}
+            </select>{#if roleDescription(newRole)}<p class="text-xs text-muted-foreground">
+                {roleDescription(newRole)}
+              </p>{/if}
+          </div>
+          {#if newRole === "owner" && target?.role !== "owner"}<p class="text-sm">
+              Owners have full access and cannot be removed until their role changes.
             </p>{/if}
-        </div>
-        {#if newRole === "owner" && target?.role !== "owner"}<p class="text-sm">
-            Owners have full access and cannot be removed until their role changes.
-          </p>{/if}
-      {:else}
-        <div class="space-y-2">
-          <label for="member-mfa" class="text-sm font-medium">Requirement</label><select
-            id="member-mfa"
-            bind:value={newOverride}
-            disabled={busy}
-            class="h-9 w-full min-w-0 rounded-md border bg-background px-2 text-sm"
-          >
-            <option value="inherit">Use space policy</option><option value="required">
-              Require 2FA
-            </option>{#if target?.role !== "owner"}<option value="not_required">
-                Exempt from 2FA
-              </option>{/if}
-          </select>
-        </div>
-        <p class="text-sm text-muted-foreground">
-          {newOverride === "required"
-            ? "This member must set up 2FA to access the space."
-            : newOverride === "not_required"
-              ? "This member can access the space without 2FA, even when the space policy requires it."
-              : "The space policy determines whether this member needs 2FA."}
-        </p>
-      {/if}
-      {#if actionError}<p role="alert" class="text-sm text-destructive">{actionError}</p>{/if}
+        {:else}
+          <div class="space-y-2">
+            <label for="member-mfa" class="text-sm font-medium">Requirement</label><select
+              id="member-mfa"
+              bind:value={newOverride}
+              disabled={busy}
+              class="h-9 w-full min-w-0 rounded-md border bg-background px-2 text-sm"
+            >
+              <option value="inherit">Use space policy</option><option value="required">
+                Require 2FA
+              </option>{#if target?.role !== "owner"}<option value="not_required">
+                  Exempt from 2FA
+                </option>{/if}
+            </select>
+          </div>
+          <p class="text-sm text-muted-foreground">
+            {newOverride === "required"
+              ? "This member must set up 2FA to access the space."
+              : newOverride === "not_required"
+                ? "This member can access the space without 2FA, even when the space policy requires it."
+                : "The space policy determines whether this member needs 2FA."}
+          </p>
+        {/if}
+        {#if actionError}<p role="alert" class="text-sm text-destructive">{actionError}</p>{/if}
+      </Dialog.Body>
       <Dialog.Footer>
         <Button variant="outline" disabled={busy} onclick={() => (memberDialog = null)}>
           Cancel
@@ -681,52 +683,59 @@
         precedence.
       </Dialog.Description>
     </Dialog.Header>
-    {#if policyLoading}<div role="status" class="flex items-center gap-2 text-sm">
-        <Loader2 class="size-4 animate-spin" />Loading policy…
-      </div>
-    {:else if !savedPolicy}<div role="alert" class="space-y-3">
-        <p class="text-sm text-destructive">{policyError}</p>
-        <Button variant="outline" size="sm" onclick={loadPolicy}>Retry policy</Button>
-      </div>
+    {#if policyLoading}
+    <Dialog.Body>
+      <div role="status" class="flex items-center gap-2 text-sm">
+          <Loader2 class="size-4 animate-spin" />Loading policy…
+        </div>
+    </Dialog.Body>
+    {:else if !savedPolicy}
+    <Dialog.Body>
+      <div role="alert" class="space-y-3">
+          <p class="text-sm text-destructive">{policyError}</p>
+          <Button variant="outline" size="sm" onclick={loadPolicy}>Retry policy</Button>
+        </div>
+    </Dialog.Body>
     {:else}
       <form
-        class="min-w-0 space-y-4"
         onsubmit={(event) => {
           event.preventDefault();
           void savePolicy();
         }}
       >
-        <fieldset disabled={savingPolicy} class="min-w-0 space-y-4">
-          <div class="space-y-2">
-            <label for="mfa-policy-mode" class="text-sm font-medium">Require 2FA for</label><select
-              id="mfa-policy-mode"
-              bind:value={policy.mode}
-              class="h-9 w-full min-w-0 rounded-md border bg-background px-2 text-sm"
-            >
-              <option value="optional">No one by default</option><option value="admins_and_above">
-                Owners and admins
-              </option><option value="selected_roles">Selected roles</option><option
-                value="all_members"
+        <Dialog.Body>
+          <fieldset disabled={savingPolicy} class="min-w-0 space-y-4">
+            <div class="space-y-2">
+              <label for="mfa-policy-mode" class="text-sm font-medium">Require 2FA for</label><select
+                id="mfa-policy-mode"
+                bind:value={policy.mode}
+                class="h-9 w-full min-w-0 rounded-md border bg-background px-2 text-sm"
               >
-                All members
-              </option>
-            </select>
-          </div>
-          {#if policy.mode === "selected_roles"}<fieldset class="space-y-2">
-              <legend class="mb-2 text-sm font-medium">Roles requiring 2FA</legend>
-              <div class="grid max-h-52 gap-2 overflow-y-auto sm:grid-cols-2">
-                {#each roles as role}<label class="flex min-w-0 items-center gap-2 text-sm">
-                    <input
-                      type="checkbox"
-                      value={role.name}
-                      bind:group={policy.required_roles}
-                      class="size-4 shrink-0 accent-primary"
-                    /><span class="[overflow-wrap:anywhere]">{role.label}</span>
-                  </label>{/each}
-              </div>
-            </fieldset>{/if}
-        </fieldset>
-        {#if policyError}<p role="alert" class="text-sm text-destructive">{policyError}</p>{/if}
+                <option value="optional">No one by default</option><option value="admins_and_above">
+                  Owners and admins
+                </option><option value="selected_roles">Selected roles</option><option
+                  value="all_members"
+                >
+                  All members
+                </option>
+              </select>
+            </div>
+            {#if policy.mode === "selected_roles"}<fieldset class="space-y-2">
+                <legend class="mb-2 text-sm font-medium">Roles requiring 2FA</legend>
+                <div class="grid gap-2 sm:grid-cols-2">
+                  {#each roles as role}<label class="flex min-w-0 items-center gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        value={role.name}
+                        bind:group={policy.required_roles}
+                        class="size-4 shrink-0 accent-primary"
+                      /><span class="[overflow-wrap:anywhere]">{role.label}</span>
+                    </label>{/each}
+                </div>
+              </fieldset>{/if}
+          </fieldset>
+          {#if policyError}<p role="alert" class="text-sm text-destructive">{policyError}</p>{/if}
+        </Dialog.Body>
         <Dialog.Footer>
           <Button variant="outline" disabled={savingPolicy} onclick={() => (showPolicy = false)}>
             Cancel

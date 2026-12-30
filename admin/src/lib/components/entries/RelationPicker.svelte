@@ -181,108 +181,110 @@
       </Dialog.Description>
     </Dialog.Header>
 
-    <div class="relative">
-      <Search
-        class="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-      />
-      <Input
-        placeholder="Search entries..."
-        class="pl-9"
-        value={searchQuery}
-        oninput={(e) => handleSearch(e.currentTarget.value)}
-      />
-    </div>
-
-    <div class="flex items-center gap-2">
-      <span class="text-xs font-medium text-muted-foreground">Status</span>
-      <Select.Root
-        type="single"
-        value={statusFilter}
-        onValueChange={(value) => {
-          if (value) {
-            statusFilter = value;
-            loadEntries();
-          }
-        }}
-      >
-        <Select.Trigger class="h-8 w-40 text-xs">
-          {statusFilter === "active"
-            ? "Active only"
-            : statusFilter.replace(/_/g, " ")}
-        </Select.Trigger>
-        <Select.Content>
-          <Select.Item value="active">Active only</Select.Item>
-          <Select.Item value="draft">Draft</Select.Item>
-          <Select.Item value="scheduled">Scheduled</Select.Item>
-          <Select.Item value="published">Published</Select.Item>
-          <Select.Item value="archived">Archived</Select.Item>
-          {#each targetStatuses as status}
-            <Select.Item value={status.value}>{status.label}</Select.Item>
-          {/each}
-        </Select.Content>
-      </Select.Root>
-    </div>
-
-    <div class="max-h-72 overflow-y-auto">
-      {#if loading}
-        <div class="flex items-center justify-center py-8">
-          <Loader2 class="size-5 animate-spin text-muted-foreground" />
-        </div>
-      {:else if entries.length === 0}
-        <div class="py-8 text-center text-sm text-muted-foreground">
-          {searchQuery ? "No entries match your search" : "No entries in this collection"}
-        </div>
-      {:else}
-        <div class="space-y-1">
-          {#each entries as entry (entry.id)}
-            <button
-              class="flex w-full items-center gap-3 rounded-md px-3 py-2 text-left text-sm transition-colors {pickedIds.has(entry.id) ? 'bg-primary/10 text-primary' : 'hover:bg-muted'}"
-              onclick={() => toggleEntry(entry.id)}
-            >
-              <div class="flex size-5 shrink-0 items-center justify-center rounded border {pickedIds.has(entry.id) ? 'border-primary bg-primary' : 'border-input'}">
-                {#if pickedIds.has(entry.id)}
-                  <Check class="size-3 text-primary-foreground" />
-                {/if}
-              </div>
-              <div class="min-w-0 flex-1">
-                <p class="font-medium">{getEntryTitle(entry)}</p>
-                <p class="truncate text-xs text-muted-foreground">
-                  {entry.slug || entry.id.slice(0, 12)} · {entry.status}
-                </p>
-              </div>
-            </button>
-          {/each}
-        </div>
-      {/if}
-    </div>
-
-    <!-- Inline create -->
-    {#if showInlineCreate}
-      <form
-        class="flex items-center gap-2 rounded-lg border bg-muted/30 p-2"
-        onsubmit={(e) => {
-          e.preventDefault();
-          createInlineEntry();
-        }}
-      >
-        <Input
-          placeholder="Enter title for new entry..."
-          bind:value={inlineTitle}
-          class="h-8 flex-1 text-sm"
-          autofocus
+    <Dialog.Body>
+      <div class="relative">
+        <Search
+          class="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
         />
-        <Button size="sm" type="submit" disabled={creatingInline || !inlineTitle.trim()}>
-          {#if creatingInline}
-            <Loader2 class="size-3.5 animate-spin" />
-          {:else}
-            Create
-          {/if}
-        </Button>
-        <Button size="sm" variant="ghost" type="button" onclick={() => (showInlineCreate = false)}>
-          <X class="size-3.5" />
-        </Button>
-      </form>
-    {/if}
+        <Input
+          placeholder="Search entries..."
+          class="pl-9"
+          value={searchQuery}
+          oninput={(e) => handleSearch(e.currentTarget.value)}
+        />
+      </div>
+
+      <div class="flex items-center gap-2">
+        <span class="text-xs font-medium text-muted-foreground">Status</span>
+        <Select.Root
+          type="single"
+          value={statusFilter}
+          onValueChange={(value) => {
+            if (value) {
+              statusFilter = value;
+              loadEntries();
+            }
+          }}
+        >
+          <Select.Trigger class="h-8 w-40 text-xs">
+            {statusFilter === "active"
+              ? "Active only"
+              : statusFilter.replace(/_/g, " ")}
+          </Select.Trigger>
+          <Select.Content>
+            <Select.Item value="active">Active only</Select.Item>
+            <Select.Item value="draft">Draft</Select.Item>
+            <Select.Item value="scheduled">Scheduled</Select.Item>
+            <Select.Item value="published">Published</Select.Item>
+            <Select.Item value="archived">Archived</Select.Item>
+            {#each targetStatuses as status}
+              <Select.Item value={status.value}>{status.label}</Select.Item>
+            {/each}
+          </Select.Content>
+        </Select.Root>
+      </div>
+
+      <div >
+        {#if loading}
+          <div class="flex items-center justify-center py-8">
+            <Loader2 class="size-5 animate-spin text-muted-foreground" />
+          </div>
+        {:else if entries.length === 0}
+          <div class="py-8 text-center text-sm text-muted-foreground">
+            {searchQuery ? "No entries match your search" : "No entries in this collection"}
+          </div>
+        {:else}
+          <div class="space-y-1">
+            {#each entries as entry (entry.id)}
+              <button
+                class="flex w-full items-center gap-3 rounded-md px-3 py-2 text-left text-sm transition-colors {pickedIds.has(entry.id) ? 'bg-primary/10 text-primary' : 'hover:bg-muted'}"
+                onclick={() => toggleEntry(entry.id)}
+              >
+                <div class="flex size-5 shrink-0 items-center justify-center rounded border {pickedIds.has(entry.id) ? 'border-primary bg-primary' : 'border-input'}">
+                  {#if pickedIds.has(entry.id)}
+                    <Check class="size-3 text-primary-foreground" />
+                  {/if}
+                </div>
+                <div class="min-w-0 flex-1">
+                  <p class="font-medium">{getEntryTitle(entry)}</p>
+                  <p class="truncate text-xs text-muted-foreground">
+                    {entry.slug || entry.id.slice(0, 12)} · {entry.status}
+                  </p>
+                </div>
+              </button>
+            {/each}
+          </div>
+        {/if}
+      </div>
+
+      <!-- Inline create -->
+      {#if showInlineCreate}
+        <form
+          class="flex items-center gap-2 rounded-lg border bg-muted/30 p-2"
+          onsubmit={(e) => {
+            e.preventDefault();
+            createInlineEntry();
+          }}
+        >
+          <Input
+            placeholder="Enter title for new entry..."
+            bind:value={inlineTitle}
+            class="h-8 flex-1 text-sm"
+            autofocus
+          />
+          <Button size="sm" type="submit" disabled={creatingInline || !inlineTitle.trim()}>
+            {#if creatingInline}
+              <Loader2 class="size-3.5 animate-spin" />
+            {:else}
+              Create
+            {/if}
+          </Button>
+          <Button size="sm" variant="ghost" type="button" onclick={() => (showInlineCreate = false)}>
+            <X class="size-3.5" />
+          </Button>
+        </form>
+      {/if}
+    </Dialog.Body>
 
     <Dialog.Footer>
       <Button

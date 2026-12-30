@@ -489,375 +489,376 @@
     if (!creating) showCreate = open;
   }}
 >
-  <Dialog.Content class="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
+  <Dialog.Content class="sm:max-w-2xl">
     <Dialog.Header>
       <Dialog.Title>{editingFlow ? "Edit flow" : "Create flow"}</Dialog.Title>
     </Dialog.Header>
     <form
-      class="space-y-4"
       onsubmit={(e) => {
         e.preventDefault();
         handleCreate();
       }}
     >
-      <fieldset disabled={creating} class="min-w-0 space-y-4">
-        <div class="space-y-2">
-          <label for="flow-name" class="text-sm font-medium">Name</label>
-          <Input
-            id="flow-name"
-            bind:value={flowName}
-            placeholder="Notify editorial webhook on publish"
-            required
-          />
-        </div>
+      <Dialog.Body>
+        <fieldset disabled={creating} class="min-w-0 space-y-4">
+          <div class="space-y-2">
+            <label for="flow-name" class="text-sm font-medium">Name</label>
+            <Input
+              id="flow-name"
+              bind:value={flowName}
+              placeholder="Notify editorial webhook on publish"
+              required
+            />
+          </div>
 
-        <Separator />
+          <Separator />
 
-        <div class="space-y-3">
-          <p class="text-sm font-medium">Trigger</p>
-          <Select.Root
-            type="single"
-            value={triggerType}
-            onValueChange={(value) => {
-              if (value === "event" || value === "schedule") {
-                triggerType = value;
-              }
-            }}
-          >
-            <Select.Trigger aria-label="Trigger type" class="w-full">
-              {FLOW_TRIGGER_TYPES.find((item) => item.value === triggerType)?.label ??
-                "Select trigger"}
-            </Select.Trigger>
-            <Select.Content>
-              {#each FLOW_TRIGGER_TYPES as trigger}
-                <Select.Item value={trigger.value}>
-                  <div>
-                    <p>{trigger.label}</p>
-                    <p class="text-xs text-muted-foreground">{trigger.description}</p>
-                  </div>
-                </Select.Item>
-              {/each}
-            </Select.Content>
-          </Select.Root>
-
-          {#if triggerType === "event"}
+          <div class="space-y-3">
+            <p class="text-sm font-medium">Trigger</p>
             <Select.Root
               type="single"
-              value={triggerEvent}
+              value={triggerType}
               onValueChange={(value) => {
-                if (value) triggerEvent = value;
+                if (value === "event" || value === "schedule") {
+                  triggerType = value;
+                }
               }}
             >
-              <Select.Trigger aria-label="Trigger event" class="w-full">
-                {triggerEvent || "Select event"}
+              <Select.Trigger aria-label="Trigger type" class="w-full">
+                {FLOW_TRIGGER_TYPES.find((item) => item.value === triggerType)?.label ??
+                  "Select trigger"}
               </Select.Trigger>
               <Select.Content>
-                {#each automationEvents as event}
-                  <Select.Item value={event.name}>
-                    <div class="space-y-1">
-                      <span class="font-mono text-xs">{event.name}</span>
-                      <p class="text-[11px] text-muted-foreground">{event.description}</p>
+                {#each FLOW_TRIGGER_TYPES as trigger}
+                  <Select.Item value={trigger.value}>
+                    <div>
+                      <p>{trigger.label}</p>
+                      <p class="text-xs text-muted-foreground">{trigger.description}</p>
                     </div>
                   </Select.Item>
                 {/each}
               </Select.Content>
             </Select.Root>
-          {:else}
-            <div class="space-y-2">
-              <label for="flow-cron" class="text-sm font-medium">
-                Cron expression ({regionalSettings().timezone})
-              </label>
-              <Input
-                id="flow-cron"
-                bind:value={triggerCron}
-                placeholder="0 9 * * *"
-                class="font-mono"
-              />
-              <p class="text-xs text-muted-foreground">
-                Minute, hour, day, month, weekday (0 = Sunday). Use a number, * or */n in each
-                field. Example: 0 9 * * * runs daily at 09:00.
-              </p>
-              {#if runtimeLoading}<p role="status" class="text-xs text-muted-foreground">
-                  Checking scheduler…
+
+            {#if triggerType === "event"}
+              <Select.Root
+                type="single"
+                value={triggerEvent}
+                onValueChange={(value) => {
+                  if (value) triggerEvent = value;
+                }}
+              >
+                <Select.Trigger aria-label="Trigger event" class="w-full">
+                  {triggerEvent || "Select event"}
+                </Select.Trigger>
+                <Select.Content>
+                  {#each automationEvents as event}
+                    <Select.Item value={event.name}>
+                      <div class="space-y-1">
+                        <span class="font-mono text-xs">{event.name}</span>
+                        <p class="text-[11px] text-muted-foreground">{event.description}</p>
+                      </div>
+                    </Select.Item>
+                  {/each}
+                </Select.Content>
+              </Select.Root>
+            {:else}
+              <div class="space-y-2">
+                <label for="flow-cron" class="text-sm font-medium">
+                  Cron expression ({regionalSettings().timezone})
+                </label>
+                <Input
+                  id="flow-cron"
+                  bind:value={triggerCron}
+                  placeholder="0 9 * * *"
+                  class="font-mono"
+                />
+                <p class="text-xs text-muted-foreground">
+                  Minute, hour, day, month, weekday (0 = Sunday). Use a number, * or */n in each
+                  field. Example: 0 9 * * * runs daily at 09:00.
                 </p>
-              {:else if !scheduleRuntimeActive}<p class="text-xs text-muted-foreground">
-                  Scheduler status unavailable. You can save this flow; scheduled runs need an
-                  active worker.
-                </p>{/if}
-            </div>
-          {/if}
-        </div>
-
-        <Separator />
-
-        <div class="space-y-3">
-          <div class="flex items-center justify-between">
-            <p class="text-sm font-medium">Steps</p>
-            <Button variant="outline" size="sm" type="button" onclick={addStep}>
-              <Plus class="mr-1.5 size-3" />
-              Add step
-            </Button>
+                {#if runtimeLoading}<p role="status" class="text-xs text-muted-foreground">
+                    Checking scheduler…
+                  </p>
+                {:else if !scheduleRuntimeActive}<p class="text-xs text-muted-foreground">
+                    Scheduler status unavailable. You can save this flow; scheduled runs need an
+                    active worker.
+                  </p>{/if}
+              </div>
+            {/if}
           </div>
 
-          {#if steps.length === 0}
-            <p class="py-4 text-center text-xs text-muted-foreground">No steps yet.</p>
-          {:else}
-            <div class="space-y-3">
-              {#each steps as step, index}
-                <div class="rounded-lg border p-3">
-                  <div class="flex items-center justify-between">
-                    <div>
-                      <p class="text-xs font-medium text-muted-foreground">Step {index + 1}</p>
-                      <p class="text-sm font-medium">{stepLabel(step)}</p>
-                    </div>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      class="size-7 p-0 text-destructive hover:text-destructive"
-                      type="button"
-                      aria-label={`Remove step ${index + 1}`}
-                      onclick={() => removeStep(index)}
-                    >
-                      <Trash2 class="size-3" />
-                    </Button>
-                  </div>
+          <Separator />
 
-                  <div class="mt-3 space-y-2">
-                    <Select.Root
-                      type="single"
-                      value={step.type}
-                      onValueChange={(value) => {
-                        if (value) {
-                          updateStepType(index, value);
-                        }
-                      }}
-                    >
-                      <Select.Trigger aria-label={`Action for step ${index + 1}`} class="w-full">
-                        {stepTypeDef(step.type)?.label ?? "Select action"}
-                      </Select.Trigger>
-                      <Select.Content>
-                        {#each automationStepTypes as action}
-                          <Select.Item value={action.value}>
-                            <div>
-                              <p>{action.label}</p>
-                              <p class="text-xs text-muted-foreground">{action.description}</p>
-                            </div>
-                          </Select.Item>
-                        {/each}
-                      </Select.Content>
-                    </Select.Root>
+          <div class="space-y-3">
+            <div class="flex items-center justify-between">
+              <p class="text-sm font-medium">Steps</p>
+              <Button variant="outline" size="sm" type="button" onclick={addStep}>
+                <Plus class="mr-1.5 size-3" />
+                Add step
+              </Button>
+            </div>
 
-                    {#if step.conditions?.length}
-                      <p class="text-xs text-muted-foreground">
-                        Runs when: {step.conditions
-                          .map(
-                            (condition) =>
-                              `${condition.field} ${condition.op || "="} ${condition.value}`,
-                          )
-                          .join("; ")}
-                      </p>
-                    {/if}
-                    {#if step.type === "http_request"}
-                      <div class="grid gap-2 sm:grid-cols-[9rem_1fr]">
-                        <label class="block space-y-1">
-                          <span class="text-xs font-medium">HTTP method</span><Input
-                            aria-label="HTTP method"
-                            placeholder="POST"
-                            value={(step.config.method as string) ?? "POST"}
-                            oninput={(e) =>
-                              updateStepConfig(
-                                index,
-                                "method",
-                                (e.target as HTMLInputElement).value,
-                              )}
-                          />
-                        </label>
-                        <label class="block space-y-1">
-                          <span class="text-xs font-medium">Request URL</span><Input
-                            aria-label="Request URL"
-                            placeholder="https://example.com/hooks/publish"
-                            value={(step.config.url as string) ?? ""}
-                            oninput={(e) =>
-                              updateStepConfig(index, "url", (e.target as HTMLInputElement).value)}
-                          />
-                        </label>
+            {#if steps.length === 0}
+              <p class="py-4 text-center text-xs text-muted-foreground">No steps yet.</p>
+            {:else}
+              <div class="space-y-3">
+                {#each steps as step, index}
+                  <div class="rounded-lg border p-3">
+                    <div class="flex items-center justify-between">
+                      <div>
+                        <p class="text-xs font-medium text-muted-foreground">Step {index + 1}</p>
+                        <p class="text-sm font-medium">{stepLabel(step)}</p>
                       </div>
-                      <label class="block space-y-1">
-                        <span class="text-xs font-medium">Request body</span><textarea
-                          rows="4"
-                          class="w-full rounded-md border border-input bg-background px-3 py-2 font-mono text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                          aria-label="Request body"
-                          placeholder={'{"entry":"{{entry.slug}}"}'}
-                          value={(step.config.body as string) ?? ""}
-                          oninput={(e) =>
-                            updateStepConfig(
-                              index,
-                              "body",
-                              (e.target as HTMLTextAreaElement).value,
-                            )}></textarea>
-                      </label>
-                    {:else if step.type === "send_email"}
-                      <label class="block space-y-1">
-                        <span class="text-xs font-medium">Recipient email</span><Input
-                          aria-label="Recipient email"
-                          placeholder="Recipient email"
-                          value={(step.config.to as string) ?? ""}
-                          oninput={(e) =>
-                            updateStepConfig(index, "to", (e.target as HTMLInputElement).value)}
-                        />
-                      </label>
-                      <label class="block space-y-1">
-                        <span class="text-xs font-medium">Subject</span><Input
-                          aria-label="Subject"
-                          placeholder="Subject"
-                          value={(step.config.subject as string) ?? ""}
-                          oninput={(e) =>
-                            updateStepConfig(
-                              index,
-                              "subject",
-                              (e.target as HTMLInputElement).value,
-                            )}
-                        />
-                      </label>
-                      <label class="block space-y-1">
-                        <span class="text-xs font-medium">Plain text body</span><textarea
-                          rows="3"
-                          class="w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                          aria-label="Plain text body"
-                          placeholder="Plain text body"
-                          value={(step.config.text as string) ?? ""}
-                          oninput={(e) =>
-                            updateStepConfig(
-                              index,
-                              "text",
-                              (e.target as HTMLTextAreaElement).value,
-                            )}></textarea>
-                      </label>
-                      <label class="block space-y-1">
-                        <span class="text-xs font-medium">HTML body (optional)</span><textarea
-                          rows="4"
-                          class="w-full rounded-md border border-input bg-background px-3 py-2 font-mono text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                          aria-label="HTML body (optional)"
-                          placeholder="<p>Optional HTML body</p>"
-                          value={(step.config.html as string) ?? ""}
-                          oninput={(e) =>
-                            updateStepConfig(
-                              index,
-                              "html",
-                              (e.target as HTMLTextAreaElement).value,
-                            )}></textarea>
-                      </label>
-                    {:else}
-                      {#if step.type === "log"}
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        class="size-7 p-0 text-destructive hover:text-destructive"
+                        type="button"
+                        aria-label={`Remove step ${index + 1}`}
+                        onclick={() => removeStep(index)}
+                      >
+                        <Trash2 class="size-3" />
+                      </Button>
+                    </div>
+
+                    <div class="mt-3 space-y-2">
+                      <Select.Root
+                        type="single"
+                        value={step.type}
+                        onValueChange={(value) => {
+                          if (value) {
+                            updateStepType(index, value);
+                          }
+                        }}
+                      >
+                        <Select.Trigger aria-label={`Action for step ${index + 1}`} class="w-full">
+                          {stepTypeDef(step.type)?.label ?? "Select action"}
+                        </Select.Trigger>
+                        <Select.Content>
+                          {#each automationStepTypes as action}
+                            <Select.Item value={action.value}>
+                              <div>
+                                <p>{action.label}</p>
+                                <p class="text-xs text-muted-foreground">{action.description}</p>
+                              </div>
+                            </Select.Item>
+                          {/each}
+                        </Select.Content>
+                      </Select.Root>
+
+                      {#if step.conditions?.length}
+                        <p class="text-xs text-muted-foreground">
+                          Runs when: {step.conditions
+                            .map(
+                              (condition) =>
+                                `${condition.field} ${condition.op || "="} ${condition.value}`,
+                            )
+                            .join("; ")}
+                        </p>
+                      {/if}
+                      {#if step.type === "http_request"}
+                        <div class="grid gap-2 sm:grid-cols-[9rem_1fr]">
+                          <label class="block space-y-1">
+                            <span class="text-xs font-medium">HTTP method</span><Input
+                              aria-label="HTTP method"
+                              placeholder="POST"
+                              value={(step.config.method as string) ?? "POST"}
+                              oninput={(e) =>
+                                updateStepConfig(
+                                  index,
+                                  "method",
+                                  (e.target as HTMLInputElement).value,
+                                )}
+                            />
+                          </label>
+                          <label class="block space-y-1">
+                            <span class="text-xs font-medium">Request URL</span><Input
+                              aria-label="Request URL"
+                              placeholder="https://example.com/hooks/publish"
+                              value={(step.config.url as string) ?? ""}
+                              oninput={(e) =>
+                                updateStepConfig(index, "url", (e.target as HTMLInputElement).value)}
+                            />
+                          </label>
+                        </div>
                         <label class="block space-y-1">
-                          <span class="text-xs font-medium">Log message</span><Input
-                            aria-label="Log message"
-                            placeholder="Log message"
-                            value={(step.config.message as string) ?? ""}
+                          <span class="text-xs font-medium">Request body</span><textarea
+                            rows="4"
+                            class="w-full rounded-md border border-input bg-background px-3 py-2 font-mono text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            aria-label="Request body"
+                            placeholder={'{"entry":"{{entry.slug}}"}'}
+                            value={(step.config.body as string) ?? ""}
                             oninput={(e) =>
                               updateStepConfig(
                                 index,
-                                "message",
+                                "body",
+                                (e.target as HTMLTextAreaElement).value,
+                              )}></textarea>
+                        </label>
+                      {:else if step.type === "send_email"}
+                        <label class="block space-y-1">
+                          <span class="text-xs font-medium">Recipient email</span><Input
+                            aria-label="Recipient email"
+                            placeholder="Recipient email"
+                            value={(step.config.to as string) ?? ""}
+                            oninput={(e) =>
+                              updateStepConfig(index, "to", (e.target as HTMLInputElement).value)}
+                          />
+                        </label>
+                        <label class="block space-y-1">
+                          <span class="text-xs font-medium">Subject</span><Input
+                            aria-label="Subject"
+                            placeholder="Subject"
+                            value={(step.config.subject as string) ?? ""}
+                            oninput={(e) =>
+                              updateStepConfig(
+                                index,
+                                "subject",
                                 (e.target as HTMLInputElement).value,
                               )}
                           />
+                        </label>
+                        <label class="block space-y-1">
+                          <span class="text-xs font-medium">Plain text body</span><textarea
+                            rows="3"
+                            class="w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            aria-label="Plain text body"
+                            placeholder="Plain text body"
+                            value={(step.config.text as string) ?? ""}
+                            oninput={(e) =>
+                              updateStepConfig(
+                                index,
+                                "text",
+                                (e.target as HTMLTextAreaElement).value,
+                              )}></textarea>
+                        </label>
+                        <label class="block space-y-1">
+                          <span class="text-xs font-medium">HTML body (optional)</span><textarea
+                            rows="4"
+                            class="w-full rounded-md border border-input bg-background px-3 py-2 font-mono text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            aria-label="HTML body (optional)"
+                            placeholder="<p>Optional HTML body</p>"
+                            value={(step.config.html as string) ?? ""}
+                            oninput={(e) =>
+                              updateStepConfig(
+                                index,
+                                "html",
+                                (e.target as HTMLTextAreaElement).value,
+                              )}></textarea>
                         </label>
                       {:else}
-                        {#each stepTypeDef(step.type)?.config_fields ?? [] as field (field.key)}
-                          <div class="space-y-2">
-                            {#if field.type === "boolean"}
-                              <label
-                                class="flex items-center justify-between rounded-md border p-3"
-                              >
-                                <div>
-                                  <p class="text-sm font-medium">{field.label}</p>
-                                  {#if field.description}
-                                    <p class="text-xs text-muted-foreground">{field.description}</p>
-                                  {/if}
-                                </div>
-                                <Switch.Root
-                                  checked={step.config[field.key] === true}
-                                  onCheckedChange={(value) => {
-                                    steps = steps.map((current, currentIndex) =>
-                                      currentIndex === index
-                                        ? {
-                                            ...current,
-                                            config: { ...current.config, [field.key]: value },
-                                          }
-                                        : current,
-                                    );
-                                  }}
-                                />
-                              </label>
-                            {:else if field.type === "textarea"}
-                              <label class="space-y-2">
-                                <span class="text-sm font-medium">{field.label}</span>
-                                <textarea
-                                  rows="4"
-                                  class="w-full rounded-md border border-input bg-background px-3 py-2 font-mono text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                                  placeholder={field.placeholder ?? ""}
-                                  value={String(step.config[field.key] ?? field.default ?? "")}
-                                  oninput={(e) =>
-                                    updateStepConfig(index, field.key, e.currentTarget.value)}
-                                ></textarea>
-                              </label>
-                            {:else if field.type === "select"}
-                              <label class="space-y-2">
-                                <span class="text-sm font-medium">{field.label}</span>
-                                <select
-                                  class="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                                  value={String(step.config[field.key] ?? field.default ?? "")}
-                                  onchange={(e) =>
-                                    updateStepConfig(index, field.key, e.currentTarget.value)}
+                        {#if step.type === "log"}
+                          <label class="block space-y-1">
+                            <span class="text-xs font-medium">Log message</span><Input
+                              aria-label="Log message"
+                              placeholder="Log message"
+                              value={(step.config.message as string) ?? ""}
+                              oninput={(e) =>
+                                updateStepConfig(
+                                  index,
+                                  "message",
+                                  (e.target as HTMLInputElement).value,
+                                )}
+                            />
+                          </label>
+                        {:else}
+                          {#each stepTypeDef(step.type)?.config_fields ?? [] as field (field.key)}
+                            <div class="space-y-2">
+                              {#if field.type === "boolean"}
+                                <label
+                                  class="flex items-center justify-between rounded-md border p-3"
                                 >
-                                  {#each field.options ?? [] as option}
-                                    <option value={option}>{option}</option>
-                                  {/each}
-                                </select>
-                              </label>
-                            {:else}
-                              <label class="space-y-2">
-                                <span class="text-sm font-medium">{field.label}</span>
-                                <Input
-                                  type={field.type === "number"
-                                    ? "number"
-                                    : field.secret
-                                      ? "password"
-                                      : "text"}
-                                  placeholder={field.placeholder ?? ""}
-                                  value={String(step.config[field.key] ?? field.default ?? "")}
-                                  oninput={(e) =>
-                                    updateStepConfig(index, field.key, e.currentTarget.value)}
-                                />
-                              </label>
-                            {/if}
-                          </div>
-                        {/each}
+                                  <div>
+                                    <p class="text-sm font-medium">{field.label}</p>
+                                    {#if field.description}
+                                      <p class="text-xs text-muted-foreground">{field.description}</p>
+                                    {/if}
+                                  </div>
+                                  <Switch.Root
+                                    checked={step.config[field.key] === true}
+                                    onCheckedChange={(value) => {
+                                      steps = steps.map((current, currentIndex) =>
+                                        currentIndex === index
+                                          ? {
+                                              ...current,
+                                              config: { ...current.config, [field.key]: value },
+                                            }
+                                          : current,
+                                      );
+                                    }}
+                                  />
+                                </label>
+                              {:else if field.type === "textarea"}
+                                <label class="space-y-2">
+                                  <span class="text-sm font-medium">{field.label}</span>
+                                  <textarea
+                                    rows="4"
+                                    class="w-full rounded-md border border-input bg-background px-3 py-2 font-mono text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                    placeholder={field.placeholder ?? ""}
+                                    value={String(step.config[field.key] ?? field.default ?? "")}
+                                    oninput={(e) =>
+                                      updateStepConfig(index, field.key, e.currentTarget.value)}
+                                  ></textarea>
+                                </label>
+                              {:else if field.type === "select"}
+                                <label class="space-y-2">
+                                  <span class="text-sm font-medium">{field.label}</span>
+                                  <select
+                                    class="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                                    value={String(step.config[field.key] ?? field.default ?? "")}
+                                    onchange={(e) =>
+                                      updateStepConfig(index, field.key, e.currentTarget.value)}
+                                  >
+                                    {#each field.options ?? [] as option}
+                                      <option value={option}>{option}</option>
+                                    {/each}
+                                  </select>
+                                </label>
+                              {:else}
+                                <label class="space-y-2">
+                                  <span class="text-sm font-medium">{field.label}</span>
+                                  <Input
+                                    type={field.type === "number"
+                                      ? "number"
+                                      : field.secret
+                                        ? "password"
+                                        : "text"}
+                                    placeholder={field.placeholder ?? ""}
+                                    value={String(step.config[field.key] ?? field.default ?? "")}
+                                    oninput={(e) =>
+                                      updateStepConfig(index, field.key, e.currentTarget.value)}
+                                  />
+                                </label>
+                              {/if}
+                            </div>
+                          {/each}
+                        {/if}
                       {/if}
-                    {/if}
+                    </div>
                   </div>
-                </div>
-              {/each}
-            </div>
-          {/if}
-        </div>
-
-        <Separator />
-
-        <div class="flex items-center justify-between">
-          <div>
-            <p class="text-sm font-medium">Enabled</p>
-            <p class="text-xs text-muted-foreground">
-              Active flows respond to matching events or schedules immediately.
-            </p>
+                {/each}
+              </div>
+            {/if}
           </div>
-          <Switch.Root aria-label="Enabled" bind:checked={flowEnabled} />
-        </div>
-      </fieldset>
-      {#if editorError}<p role="alert" class="text-sm text-destructive">{editorError}</p>{/if}
-      {#if createDisabledReason}
-        <p class="text-xs text-muted-foreground">{createDisabledReason}</p>
-      {/if}
+
+          <Separator />
+
+          <div class="flex items-center justify-between">
+            <div>
+              <p class="text-sm font-medium">Enabled</p>
+              <p class="text-xs text-muted-foreground">
+                Active flows respond to matching events or schedules immediately.
+              </p>
+            </div>
+            <Switch.Root aria-label="Enabled" bind:checked={flowEnabled} />
+          </div>
+        </fieldset>
+        {#if editorError}<p role="alert" class="text-sm text-destructive">{editorError}</p>{/if}
+        {#if createDisabledReason}
+          <p class="text-xs text-muted-foreground">{createDisabledReason}</p>
+        {/if}
+      </Dialog.Body>
 
       <Dialog.Footer>
         <Button
@@ -883,76 +884,78 @@
 
 <Dialog.Root bind:open={showRuns}>
   <Dialog.Content
-    class="flex h-[min(85dvh,44rem)] w-[calc(100%-2rem)] max-h-[85dvh] min-w-0 flex-col overflow-hidden sm:max-w-3xl"
+    class="h-[min(44rem,calc(100dvh-2rem))] sm:max-w-3xl"
   >
     <Dialog.Header class="min-w-0 shrink-0 pr-8 break-words [overflow-wrap:anywhere]">
       <Dialog.Title>Execution history</Dialog.Title>
       <Dialog.Description>{runsTarget?.name ?? "Flow"}</Dialog.Description>
     </Dialog.Header>
-    <div class="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain" aria-busy={runsLoading}>
-      {#if runsLoading}
-        <div
-          role="status"
-          class="flex items-center justify-center gap-2 py-8 text-sm text-muted-foreground"
-        >
-          <Loader2 class="size-5 animate-spin" />Loading…
-        </div>
-      {:else if runsError}
-        <div role="alert" class="space-y-3 py-8 text-center">
-          <p class="text-sm text-destructive">{runsError}</p>
-          <Button variant="outline" onclick={() => loadRuns()}>Retry</Button>
-        </div>
-      {:else if runs.length === 0}
-        <p class="py-8 text-center text-sm text-muted-foreground">No runs yet.</p>
-      {:else}
-        <div class="min-w-0 space-y-2">
-          {#each runs as run (run.id)}
-            <button
-              type="button"
-              class="w-full min-w-0 rounded-lg border p-3 text-left [overflow-wrap:anywhere] transition-colors hover:bg-muted/40"
-              onclick={() => openRunDetail(run)}
-            >
-              <div class="flex flex-wrap items-center justify-between gap-3">
-                <div class="flex items-center gap-2">
-                  {#if run.status === "success" || run.status === "completed"}
-                    <CheckCircle class="size-4 text-green-600" />
-                  {:else if run.status === "failed"}
-                    <XCircle class="size-4 text-destructive" />
-                  {:else}
-                    <Loader2 class="size-4 animate-spin text-primary" />
-                  {/if}
-                  <Badge
-                    variant={run.status === "success" || run.status === "completed"
-                      ? "default"
-                      : run.status === "failed"
-                        ? "secondary"
-                        : "outline"}
-                  >
-                    {run.status}
-                  </Badge>
-                  <span class="text-xs text-muted-foreground">{runDuration(run)}</span>
+    <Dialog.Body>
+      <div class="min-h-0 min-w-0 flex-1" aria-busy={runsLoading}>
+        {#if runsLoading}
+          <div
+            role="status"
+            class="flex items-center justify-center gap-2 py-8 text-sm text-muted-foreground"
+          >
+            <Loader2 class="size-5 animate-spin" />Loading…
+          </div>
+        {:else if runsError}
+          <div role="alert" class="space-y-3 py-8 text-center">
+            <p class="text-sm text-destructive">{runsError}</p>
+            <Button variant="outline" onclick={() => loadRuns()}>Retry</Button>
+          </div>
+        {:else if runs.length === 0}
+          <p class="py-8 text-center text-sm text-muted-foreground">No runs yet.</p>
+        {:else}
+          <div class="min-w-0 space-y-2">
+            {#each runs as run (run.id)}
+              <button
+                type="button"
+                class="w-full min-w-0 rounded-lg border p-3 text-left [overflow-wrap:anywhere] transition-colors hover:bg-muted/40"
+                onclick={() => openRunDetail(run)}
+              >
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                  <div class="flex items-center gap-2">
+                    {#if run.status === "success" || run.status === "completed"}
+                      <CheckCircle class="size-4 text-green-600" />
+                    {:else if run.status === "failed"}
+                      <XCircle class="size-4 text-destructive" />
+                    {:else}
+                      <Loader2 class="size-4 animate-spin text-primary" />
+                    {/if}
+                    <Badge
+                      variant={run.status === "success" || run.status === "completed"
+                        ? "default"
+                        : run.status === "failed"
+                          ? "secondary"
+                          : "outline"}
+                    >
+                      {run.status}
+                    </Badge>
+                    <span class="text-xs text-muted-foreground">{runDuration(run)}</span>
+                  </div>
+                  <span class="text-xs text-muted-foreground">{formatDate(run.started_at)}</span>
                 </div>
-                <span class="text-xs text-muted-foreground">{formatDate(run.started_at)}</span>
-              </div>
-              {#if run.error}
-                <p class="mt-2 line-clamp-2 text-xs text-destructive">{run.error}</p>
-              {/if}
-            </button>
-          {/each}
-        </div>
+                {#if run.error}
+                  <p class="mt-2 line-clamp-2 text-xs text-destructive">{run.error}</p>
+                {/if}
+              </button>
+            {/each}
+          </div>
+        {/if}
+      </div>
+      {#if !runsError}
+        <AutomationHistoryPagination
+          label="Runs"
+          page={runsPage}
+          limit={runsLimit}
+          total={runsTotal}
+          loading={runsLoading}
+          onPageChange={(page) => loadRuns(page)}
+          onLimitChange={(limit) => loadRuns(1, limit)}
+        />
       {/if}
-    </div>
-    {#if !runsError}
-      <AutomationHistoryPagination
-        label="Runs"
-        page={runsPage}
-        limit={runsLimit}
-        total={runsTotal}
-        loading={runsLoading}
-        onPageChange={(page) => loadRuns(page)}
-        onLimitChange={(limit) => loadRuns(1, limit)}
-      />
-    {/if}
+    </Dialog.Body>
     <Dialog.Footer class="shrink-0">
       <Button variant="outline" disabled={runsLoading} onclick={() => loadRuns(1)}>Refresh</Button>
       <Button variant="outline" onclick={() => (showRuns = false)}>Close</Button>
@@ -962,7 +965,7 @@
 
 <Dialog.Root bind:open={showRunDetail}>
   <Dialog.Content
-    class="flex w-[calc(100%-2rem)] max-h-[85dvh] min-w-0 flex-col overflow-hidden sm:max-w-3xl"
+    class="sm:max-w-3xl"
   >
     <Dialog.Header class="min-w-0 shrink-0 pr-8 break-words [overflow-wrap:anywhere]">
       <Dialog.Title>Run details</Dialog.Title>
@@ -970,62 +973,64 @@
         {runDetail ? `${runDetail.status} · ${formatDate(runDetail.started_at)}` : "Flow run"}
       </Dialog.Description>
     </Dialog.Header>
-    {#if runDetail}
-      <div
-        class="min-h-0 min-w-0 space-y-4 overflow-y-auto overscroll-contain [overflow-wrap:anywhere]"
-      >
-        <div class="grid min-w-0 gap-3 break-words sm:grid-cols-3">
-          <div class="min-w-0">
-            <p class="text-xs text-muted-foreground">Status</p>
-            <p class="text-sm font-medium">{runDetail.status}</p>
+    <Dialog.Body>
+      {#if runDetail}
+        <div
+          class="min-h-0 min-w-0 space-y-4 [overflow-wrap:anywhere]"
+        >
+          <div class="grid min-w-0 gap-3 break-words sm:grid-cols-3">
+            <div class="min-w-0">
+              <p class="text-xs text-muted-foreground">Status</p>
+              <p class="text-sm font-medium">{runDetail.status}</p>
+            </div>
+            <div class="min-w-0">
+              <p class="text-xs text-muted-foreground">Started</p>
+              <p class="text-sm font-medium">{formatDate(runDetail.started_at)}</p>
+            </div>
+            <div class="min-w-0">
+              <p class="text-xs text-muted-foreground">Duration</p>
+              <p class="text-sm font-medium">{runDuration(runDetail)}</p>
+            </div>
           </div>
-          <div class="min-w-0">
-            <p class="text-xs text-muted-foreground">Started</p>
-            <p class="text-sm font-medium">{formatDate(runDetail.started_at)}</p>
+
+          {#if runDetail.error}
+            <div
+              class="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive"
+            >
+              {runDetail.error}
+            </div>
+          {/if}
+
+          <div class="min-w-0 space-y-2">
+            <p class="text-sm font-medium">Trigger data</p>
+            <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard users need to scroll payloads.) -->
+            <pre
+              tabindex="0"
+              role="region"
+              aria-label="Trigger data"
+              class="w-full min-w-0 max-w-full max-h-48 overflow-auto rounded-lg bg-muted p-3 font-mono text-xs">{JSON.stringify(
+                runDetail.trigger_data,
+                null,
+                2,
+              )}</pre>
           </div>
-          <div class="min-w-0">
-            <p class="text-xs text-muted-foreground">Duration</p>
-            <p class="text-sm font-medium">{runDuration(runDetail)}</p>
+
+          <div class="min-w-0 space-y-2">
+            <p class="text-sm font-medium">Step log</p>
+            <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard users need to scroll payloads.) -->
+            <pre
+              tabindex="0"
+              role="region"
+              aria-label="Step log"
+              class="w-full min-w-0 max-w-full max-h-64 overflow-auto rounded-lg bg-muted p-3 font-mono text-xs">{JSON.stringify(
+                runDetail.steps_log,
+                null,
+                2,
+              )}</pre>
           </div>
         </div>
-
-        {#if runDetail.error}
-          <div
-            class="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive"
-          >
-            {runDetail.error}
-          </div>
-        {/if}
-
-        <div class="min-w-0 space-y-2">
-          <p class="text-sm font-medium">Trigger data</p>
-          <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard users need to scroll payloads.) -->
-          <pre
-            tabindex="0"
-            role="region"
-            aria-label="Trigger data"
-            class="w-full min-w-0 max-w-full max-h-48 overflow-auto rounded-lg bg-muted p-3 font-mono text-xs">{JSON.stringify(
-              runDetail.trigger_data,
-              null,
-              2,
-            )}</pre>
-        </div>
-
-        <div class="min-w-0 space-y-2">
-          <p class="text-sm font-medium">Step log</p>
-          <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard users need to scroll payloads.) -->
-          <pre
-            tabindex="0"
-            role="region"
-            aria-label="Step log"
-            class="w-full min-w-0 max-w-full max-h-64 overflow-auto rounded-lg bg-muted p-3 font-mono text-xs">{JSON.stringify(
-              runDetail.steps_log,
-              null,
-              2,
-            )}</pre>
-        </div>
-      </div>
-    {/if}
+      {/if}
+    </Dialog.Body>
     <Dialog.Footer class="shrink-0">
       <Button variant="outline" onclick={() => (showRunDetail = false)}>Close</Button>
     </Dialog.Footer>
@@ -1040,11 +1045,14 @@
 >
   <AlertDialog.Content>
     <AlertDialog.Header>
-      <AlertDialog.Title>Delete flow</AlertDialog.Title><AlertDialog.Description>
-        Delete “{deleteTarget?.name}”? This also removes its run history.
-      </AlertDialog.Description>
+      <AlertDialog.Title>Delete flow</AlertDialog.Title>
     </AlertDialog.Header>
-    {#if deleteError}<p role="alert" class="text-sm text-destructive">{deleteError}</p>{/if}
+    <AlertDialog.Body>
+      <AlertDialog.Description>
+          Delete “{deleteTarget?.name}”? This also removes its run history.
+        </AlertDialog.Description>
+      {#if deleteError}<p role="alert" class="text-sm text-destructive">{deleteError}</p>{/if}
+    </AlertDialog.Body>
     <AlertDialog.Footer>
       <AlertDialog.Cancel disabled={deleting}>Cancel</AlertDialog.Cancel><Button
         variant="destructive"

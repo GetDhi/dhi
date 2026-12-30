@@ -1320,12 +1320,16 @@
 >
   <AlertDialog.Content>
     <AlertDialog.Header>
-      <AlertDialog.Title>Remove field?</AlertDialog.Title><AlertDialog.Description>
-        Remove “{removeFieldIndex !== null ? fieldDisplayName(fields[removeFieldIndex]) : ""}” from
-        the schema? Existing entry values will no longer appear in the editor. Save changes to
-        apply.
-      </AlertDialog.Description>
-    </AlertDialog.Header><AlertDialog.Footer>
+      <AlertDialog.Title>Remove field?</AlertDialog.Title>
+    </AlertDialog.Header>
+    <AlertDialog.Body>
+      <AlertDialog.Description>
+          Remove “{removeFieldIndex !== null ? fieldDisplayName(fields[removeFieldIndex]) : ""}” from
+          the schema? Existing entry values will no longer appear in the editor. Save changes to
+          apply.
+        </AlertDialog.Description>
+    </AlertDialog.Body>
+    <AlertDialog.Footer>
       <AlertDialog.Cancel>Cancel</AlertDialog.Cancel><AlertDialog.Action
         variant="destructive"
         onclick={() => {
@@ -1346,7 +1350,7 @@
     if (!open) fieldDraft = emptyField();
   }}
 >
-  <Dialog.Content class="max-h-[calc(100vh-2rem)] overflow-y-auto sm:max-w-lg">
+  <Dialog.Content class="sm:max-w-lg">
     <Dialog.Header>
       <Dialog.Title>
         {editingIndex >= 0 ? "Edit field" : "Add field"}
@@ -1358,101 +1362,52 @@
         e.preventDefault();
         saveField();
       }}
-      class="space-y-4"
+
     >
-      {#if fieldError}<p role="alert" class="text-sm text-destructive">{fieldError}</p>{/if}
-      <div class="grid gap-4 sm:grid-cols-2">
-        <div class="space-y-2">
-          <label for="field-label" class="text-sm font-medium">Label</label>
-          <Input id="field-label" placeholder="e.g. Title" bind:value={fieldDraft.label} required />
+      <Dialog.Body>
+        {#if fieldError}<p role="alert" class="text-sm text-destructive">{fieldError}</p>{/if}
+        <div class="grid gap-4 sm:grid-cols-2">
+          <div class="space-y-2">
+            <label for="field-label" class="text-sm font-medium">Label</label>
+            <Input id="field-label" placeholder="e.g. Title" bind:value={fieldDraft.label} required />
+          </div>
+          <div class="space-y-2">
+            <label for="field-name" class="text-sm font-medium">API name</label>
+            <Input
+              id="field-name"
+              placeholder={autoFieldName(fieldDraft.label) || "auto-generated"}
+              bind:value={fieldDraft.name}
+            />
+          </div>
         </div>
-        <div class="space-y-2">
-          <label for="field-name" class="text-sm font-medium">API name</label>
-          <Input
-            id="field-name"
-            placeholder={autoFieldName(fieldDraft.label) || "auto-generated"}
-            bind:value={fieldDraft.name}
-          />
-        </div>
-      </div>
 
-      {#if editingIndex >= 0 && fieldDraft.name !== fields[editingIndex]?.name}
-        <p class="text-sm text-muted-foreground">
-          Changing the API name creates a new entry key. Existing values are not migrated.
-        </p>
-      {/if}
-      <div class="space-y-2">
-        <label for="field-type" class="text-sm font-medium">Type</label>
-        <Select.Root
-          type="single"
-          value={fieldDraft.type}
-          onValueChange={(v) => {
-            if (v) {
-              fieldDraft.type = v;
-              fieldDraft.config = defaultExtensionConfig(v);
-            }
-          }}
-        >
-          <Select.Trigger id="field-type" class="w-full">
-            {FIELD_TYPES.find((t) => t.value === fieldDraft.type)?.label ?? "Select type"}
-          </Select.Trigger>
-          <Select.Content>
-            {#each FIELD_TYPES as ft}
-              <Select.Item value={ft.value}>
-                <div>
-                  <div>{ft.label}</div>
-                  <div class="text-xs text-muted-foreground">
-                    {ft.description}
-                  </div>
-                </div>
-              </Select.Item>
-            {/each}
-          </Select.Content>
-        </Select.Root>
-      </div>
-
-      {#if fieldDraft.type === "relation"}
+        {#if editingIndex >= 0 && fieldDraft.name !== fields[editingIndex]?.name}
+          <p class="text-sm text-muted-foreground">
+            Changing the API name creates a new entry key. Existing values are not migrated.
+          </p>
+        {/if}
         <div class="space-y-2">
-          <label for="field-target" class="text-sm font-medium"> Target collection </label>
+          <label for="field-type" class="text-sm font-medium">Type</label>
           <Select.Root
             type="single"
-            value={fieldDraft.target ?? ""}
+            value={fieldDraft.type}
             onValueChange={(v) => {
-              if (v) fieldDraft.target = v;
+              if (v) {
+                fieldDraft.type = v;
+                fieldDraft.config = defaultExtensionConfig(v);
+              }
             }}
           >
-            <Select.Trigger id="field-target" class="w-full">
-              {fieldDraft.target || "Select collection"}
+            <Select.Trigger id="field-type" class="w-full">
+              {FIELD_TYPES.find((t) => t.value === fieldDraft.type)?.label ?? "Select type"}
             </Select.Trigger>
             <Select.Content>
-              {#each app.collections as col}
-                <Select.Item value={col.name}>{col.label || col.name}</Select.Item>
-              {/each}
-            </Select.Content>
-          </Select.Root>
-        </div>
-
-        <div class="space-y-2">
-          <label for="field-cardinality" class="text-sm font-medium"> Relation cardinality </label>
-          <Select.Root
-            type="single"
-            value={fieldDraft.cardinality ?? "many_to_one"}
-            onValueChange={(v) => {
-              if (v) fieldDraft.cardinality = v as CollectionField["cardinality"];
-            }}
-          >
-            <Select.Trigger id="field-cardinality" class="w-full">
-              {RELATION_CARDINALITIES.find(
-                (option) => option.value === (fieldDraft.cardinality ?? "many_to_one"),
-              )?.label ?? "Select cardinality"}
-            </Select.Trigger>
-            <Select.Content>
-              {#each RELATION_CARDINALITIES as option}
-                <Select.Item value={option.value}>
+              {#each FIELD_TYPES as ft}
+                <Select.Item value={ft.value}>
                   <div>
-                    <div>{option.label}</div>
+                    <div>{ft.label}</div>
                     <div class="text-xs text-muted-foreground">
-                      {option.description}
+                      {ft.description}
                     </div>
                   </div>
                 </Select.Item>
@@ -1460,146 +1415,197 @@
             </Select.Content>
           </Select.Root>
         </div>
-      {/if}
 
-      {#if extensionConfigFields().length > 0}
-        <div class="space-y-3 rounded-lg border p-3">
-          <div>
-            <p class="text-sm font-medium">Extension settings</p>
-            <p class="text-xs text-muted-foreground">
-              Configure how this custom field behaves in the editor.
-            </p>
+        {#if fieldDraft.type === "relation"}
+          <div class="space-y-2">
+            <label for="field-target" class="text-sm font-medium"> Target collection </label>
+            <Select.Root
+              type="single"
+              value={fieldDraft.target ?? ""}
+              onValueChange={(v) => {
+                if (v) fieldDraft.target = v;
+              }}
+            >
+              <Select.Trigger id="field-target" class="w-full">
+                {fieldDraft.target || "Select collection"}
+              </Select.Trigger>
+              <Select.Content>
+                {#each app.collections as col}
+                  <Select.Item value={col.name}>{col.label || col.name}</Select.Item>
+                {/each}
+              </Select.Content>
+            </Select.Root>
           </div>
-          {#each extensionConfigFields() as setting (setting.key)}
-            <div class="space-y-2">
-              {#if setting.type === "boolean"}
-                <label class="flex items-center justify-between">
-                  <div>
-                    <p class="text-sm font-medium">{setting.label}</p>
+
+          <div class="space-y-2">
+            <label for="field-cardinality" class="text-sm font-medium"> Relation cardinality </label>
+            <Select.Root
+              type="single"
+              value={fieldDraft.cardinality ?? "many_to_one"}
+              onValueChange={(v) => {
+                if (v) fieldDraft.cardinality = v as CollectionField["cardinality"];
+              }}
+            >
+              <Select.Trigger id="field-cardinality" class="w-full">
+                {RELATION_CARDINALITIES.find(
+                  (option) => option.value === (fieldDraft.cardinality ?? "many_to_one"),
+                )?.label ?? "Select cardinality"}
+              </Select.Trigger>
+              <Select.Content>
+                {#each RELATION_CARDINALITIES as option}
+                  <Select.Item value={option.value}>
+                    <div>
+                      <div>{option.label}</div>
+                      <div class="text-xs text-muted-foreground">
+                        {option.description}
+                      </div>
+                    </div>
+                  </Select.Item>
+                {/each}
+              </Select.Content>
+            </Select.Root>
+          </div>
+        {/if}
+
+        {#if extensionConfigFields().length > 0}
+          <div class="space-y-3 rounded-lg border p-3">
+            <div>
+              <p class="text-sm font-medium">Extension settings</p>
+              <p class="text-xs text-muted-foreground">
+                Configure how this custom field behaves in the editor.
+              </p>
+            </div>
+            {#each extensionConfigFields() as setting (setting.key)}
+              <div class="space-y-2">
+                {#if setting.type === "boolean"}
+                  <label class="flex items-center justify-between">
+                    <div>
+                      <p class="text-sm font-medium">{setting.label}</p>
+                      {#if setting.description}
+                        <p class="text-xs text-muted-foreground">{setting.description}</p>
+                      {/if}
+                    </div>
+                    <Switch
+                      bind:checked={
+                        () => fieldDraft.config?.[setting.key] === true,
+                        (value) => updateFieldConfig(setting.key, value)
+                      }
+                    />
+                  </label>
+                {:else if setting.type === "select"}
+                  <label class="space-y-2">
+                    <span class="text-sm font-medium">{setting.label}</span>
+                    <select
+                      class="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                      value={stringValue(fieldDraft.config?.[setting.key] ?? setting.default)}
+                      onchange={(e) => updateFieldConfig(setting.key, e.currentTarget.value)}
+                    >
+                      {#each setting.options ?? [] as option}
+                        <option value={option}>{option}</option>
+                      {/each}
+                    </select>
                     {#if setting.description}
                       <p class="text-xs text-muted-foreground">{setting.description}</p>
                     {/if}
-                  </div>
-                  <Switch
-                    bind:checked={
-                      () => fieldDraft.config?.[setting.key] === true,
-                      (value) => updateFieldConfig(setting.key, value)
-                    }
-                  />
-                </label>
-              {:else if setting.type === "select"}
-                <label class="space-y-2">
-                  <span class="text-sm font-medium">{setting.label}</span>
-                  <select
-                    class="flex h-9 w-full rounded-md border border-input bg-transparent px-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-                    value={stringValue(fieldDraft.config?.[setting.key] ?? setting.default)}
-                    onchange={(e) => updateFieldConfig(setting.key, e.currentTarget.value)}
-                  >
-                    {#each setting.options ?? [] as option}
-                      <option value={option}>{option}</option>
-                    {/each}
-                  </select>
-                  {#if setting.description}
-                    <p class="text-xs text-muted-foreground">{setting.description}</p>
-                  {/if}
-                </label>
-              {:else if setting.type === "textarea"}
-                <label class="space-y-2">
-                  <span class="text-sm font-medium">{setting.label}</span>
-                  <textarea
-                    rows="4"
-                    class="w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    placeholder={setting.placeholder ?? ""}
-                    value={stringValue(fieldDraft.config?.[setting.key] ?? setting.default)}
-                    oninput={(e) => updateFieldConfig(setting.key, e.currentTarget.value)}
-                  ></textarea>
-                  {#if setting.description}
-                    <p class="text-xs text-muted-foreground">{setting.description}</p>
-                  {/if}
-                </label>
-              {:else}
-                <label class="space-y-2">
-                  <span class="text-sm font-medium">{setting.label}</span>
-                  <Input
-                    type={setting.type === "number"
-                      ? "number"
-                      : setting.secret
-                        ? "password"
-                        : "text"}
-                    placeholder={setting.placeholder ?? ""}
-                    value={setting.type === "number"
-                      ? numberValue(fieldDraft.config?.[setting.key] ?? setting.default)
-                      : stringValue(fieldDraft.config?.[setting.key] ?? setting.default)}
-                    oninput={(e) =>
-                      updateFieldConfig(
-                        setting.key,
-                        setting.type === "number"
-                          ? Number(e.currentTarget.value)
-                          : e.currentTarget.value,
-                      )}
-                  />
-                  {#if setting.description}
-                    <p class="text-xs text-muted-foreground">{setting.description}</p>
-                  {/if}
-                </label>
-              {/if}
-            </div>
-          {/each}
-        </div>
-      {/if}
-
-      <label class="block space-y-2">
-        <span class="text-sm font-medium">Placeholder</span><Input
-          bind:value={fieldDraft.placeholder}
-          placeholder="Optional input hint"
-        />
-      </label>
-      <Separator />
-
-      <div class="flex flex-col gap-4">
-        <label class="flex items-center justify-between">
-          <div>
-            <p class="text-sm font-medium">Required</p>
-            <p class="text-xs text-muted-foreground">Entry cannot be saved without this field</p>
+                  </label>
+                {:else if setting.type === "textarea"}
+                  <label class="space-y-2">
+                    <span class="text-sm font-medium">{setting.label}</span>
+                    <textarea
+                      rows="4"
+                      class="w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      placeholder={setting.placeholder ?? ""}
+                      value={stringValue(fieldDraft.config?.[setting.key] ?? setting.default)}
+                      oninput={(e) => updateFieldConfig(setting.key, e.currentTarget.value)}
+                    ></textarea>
+                    {#if setting.description}
+                      <p class="text-xs text-muted-foreground">{setting.description}</p>
+                    {/if}
+                  </label>
+                {:else}
+                  <label class="space-y-2">
+                    <span class="text-sm font-medium">{setting.label}</span>
+                    <Input
+                      type={setting.type === "number"
+                        ? "number"
+                        : setting.secret
+                          ? "password"
+                          : "text"}
+                      placeholder={setting.placeholder ?? ""}
+                      value={setting.type === "number"
+                        ? numberValue(fieldDraft.config?.[setting.key] ?? setting.default)
+                        : stringValue(fieldDraft.config?.[setting.key] ?? setting.default)}
+                      oninput={(e) =>
+                        updateFieldConfig(
+                          setting.key,
+                          setting.type === "number"
+                            ? Number(e.currentTarget.value)
+                            : e.currentTarget.value,
+                        )}
+                    />
+                    {#if setting.description}
+                      <p class="text-xs text-muted-foreground">{setting.description}</p>
+                    {/if}
+                  </label>
+                {/if}
+              </div>
+            {/each}
           </div>
-          <Switch
-            bind:checked={() => fieldDraft.required ?? false, (v) => (fieldDraft.required = v)}
-          />
-        </label>
-        <div class="flex items-center justify-between gap-4">
-          <div>
-            <p class="text-sm font-medium">Unique</p>
-            <p class="text-xs text-muted-foreground">
-              {localizationEnabled && fieldDraft.localized
-                ? "Non-empty values must be distinct within each language."
-                : "Non-empty values must be distinct."}
-              {#if localizationEnabled && !fieldDraft.localized}Translations can share this value.{/if}
-              {#if fieldDraft.type === "text"}Text matching is case-sensitive.{/if}
-            </p>
-          </div>
-          <Switch
-            aria-label="Unique"
-            bind:checked={() => fieldDraft.unique ?? false, (value) => (fieldDraft.unique = value)}
-          />
-        </div>
-        <label class="flex items-center justify-between">
-          <div>
-            <p class="text-sm font-medium">Localizable</p>
-            <p class="text-xs text-muted-foreground">
-              Can have different values per language when collection localization is enabled
-            </p>
-          </div>
-          <Switch
-            bind:checked={() => fieldDraft.localized ?? false, (v) => (fieldDraft.localized = v)}
-            disabled={!canMarkFieldLocalized()}
-          />
-        </label>
-        {#if !canMarkFieldLocalized()}
-          <p class="text-xs text-muted-foreground">
-            Enable localization for the collection before marking individual fields as localizable.
-          </p>
         {/if}
-      </div>
+
+        <label class="block space-y-2">
+          <span class="text-sm font-medium">Placeholder</span><Input
+            bind:value={fieldDraft.placeholder}
+            placeholder="Optional input hint"
+          />
+        </label>
+        <Separator />
+
+        <div class="flex flex-col gap-4">
+          <label class="flex items-center justify-between">
+            <div>
+              <p class="text-sm font-medium">Required</p>
+              <p class="text-xs text-muted-foreground">Entry cannot be saved without this field</p>
+            </div>
+            <Switch
+              bind:checked={() => fieldDraft.required ?? false, (v) => (fieldDraft.required = v)}
+            />
+          </label>
+          <div class="flex items-center justify-between gap-4">
+            <div>
+              <p class="text-sm font-medium">Unique</p>
+              <p class="text-xs text-muted-foreground">
+                {localizationEnabled && fieldDraft.localized
+                  ? "Non-empty values must be distinct within each language."
+                  : "Non-empty values must be distinct."}
+                {#if localizationEnabled && !fieldDraft.localized}Translations can share this value.{/if}
+                {#if fieldDraft.type === "text"}Text matching is case-sensitive.{/if}
+              </p>
+            </div>
+            <Switch
+              aria-label="Unique"
+              bind:checked={() => fieldDraft.unique ?? false, (value) => (fieldDraft.unique = value)}
+            />
+          </div>
+          <label class="flex items-center justify-between">
+            <div>
+              <p class="text-sm font-medium">Localizable</p>
+              <p class="text-xs text-muted-foreground">
+                Can have different values per language when collection localization is enabled
+              </p>
+            </div>
+            <Switch
+              bind:checked={() => fieldDraft.localized ?? false, (v) => (fieldDraft.localized = v)}
+              disabled={!canMarkFieldLocalized()}
+            />
+          </label>
+          {#if !canMarkFieldLocalized()}
+            <p class="text-xs text-muted-foreground">
+              Enable localization for the collection before marking individual fields as localizable.
+            </p>
+          {/if}
+        </div>
+      </Dialog.Body>
 
       <Dialog.Footer>
         <Button variant="outline" type="button" onclick={() => (showFieldEditor = false)}>
@@ -1623,12 +1629,14 @@
   <AlertDialog.Content>
     <AlertDialog.Header>
       <AlertDialog.Title>Delete collection</AlertDialog.Title>
-      <AlertDialog.Description>
-        Delete "{collection?.label ?? collectionName}"? Deletion is blocked while the collection
-        still has entries, is referenced by relation fields, or is used by site settings.
-      </AlertDialog.Description>
     </AlertDialog.Header>
-    {#if deleteError}<p role="alert" class="text-sm text-destructive">{deleteError}</p>{/if}
+    <AlertDialog.Body>
+      <AlertDialog.Description>
+          Delete "{collection?.label ?? collectionName}"? Deletion is blocked while the collection
+          still has entries, is referenced by relation fields, or is used by site settings.
+        </AlertDialog.Description>
+      {#if deleteError}<p role="alert" class="text-sm text-destructive">{deleteError}</p>{/if}
+    </AlertDialog.Body>
     <AlertDialog.Footer>
       <AlertDialog.Cancel disabled={deleting}>Cancel</AlertDialog.Cancel>
       <Button variant="destructive" onclick={handleDeleteCollection} disabled={deleting}>

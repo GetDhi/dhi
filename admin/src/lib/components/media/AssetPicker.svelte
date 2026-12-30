@@ -156,91 +156,93 @@
     </Dialog.Header>
 
     <!-- Toolbar -->
-    <div class="flex items-center gap-2">
-      <div class="relative flex-1">
-        <Search
-          class="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-        />
-        <Input
-          placeholder="Search files..."
-          class="pl-9"
-          value={searchQuery}
-          oninput={(e) => (searchQuery = e.currentTarget.value)}
-        />
-      </div>
-      {#if app.currentSpace?.capabilities?.manage_assets}<Button variant="outline" size="sm" onclick={handleUpload} disabled={uploading}>
-        {#if uploading}
-          <Loader2 class="mr-2 size-4 animate-spin" />
-          Uploading
-        {:else}
-          <Upload class="mr-2 size-4" />
-          Upload
+    <Dialog.Body>
+      <div class="flex items-center gap-2">
+        <div class="relative flex-1">
+          <Search
+            class="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+          />
+          <Input
+            placeholder="Search files..."
+            class="pl-9"
+            value={searchQuery}
+            oninput={(e) => (searchQuery = e.currentTarget.value)}
+          />
+        </div>
+        {#if app.currentSpace?.capabilities?.manage_assets}<Button variant="outline" size="sm" onclick={handleUpload} disabled={uploading}>
+          {#if uploading}
+            <Loader2 class="mr-2 size-4 animate-spin" />
+            Uploading
+          {:else}
+            <Upload class="mr-2 size-4" />
+            Upload
+          {/if}
+        </Button>
         {/if}
-      </Button>
-      {/if}
-    </div>
+      </div>
 
-    <!-- Grid -->
-    <div class="max-h-80 overflow-y-auto">
-      {#if loading}
-        <div class="grid grid-cols-4 gap-3">
-          {#each Array(8) as _}
-            <div class="aspect-square animate-pulse rounded-lg bg-muted"></div>
-          {/each}
-        </div>
-      {:else if loadError}<div role="alert" class="space-y-3 py-8 text-center"><p class="text-sm text-destructive">{loadError}</p><Button size="sm" variant="outline" onclick={loadAssets}>Try again</Button></div>
-      {:else if filteredAssets.length === 0}
-        <div class="py-12 text-center text-sm text-muted-foreground">
-          {searchQuery ? "No files match your search" : "No files available"}
-        </div>
-      {:else}
-        <div class="grid grid-cols-4 gap-3">
-          {#each filteredAssets as asset (asset.id)}
-            <button
-              class="group relative overflow-hidden rounded-lg border text-left transition-all {selectedId ===
-              asset.id
-                ? 'ring-2 ring-primary'
-                : 'hover:ring-2 hover:ring-muted-foreground/30'}"
-              onclick={() => (selectedId = asset.id)}
-              ondblclick={confirmSelection}
-            >
-              {#if isImage(asset)}
-                <div class="aspect-square bg-muted">
-                  <img
-                    src={assetSupportsTransforms(asset)
-                      ? assetUrl(asset, { preset: "thumb" })
-                      : assetUrl(asset)}
-                    alt={asset.original_name}
-                    class="size-full object-cover"
-                    loading="lazy"
-                  />
+      <!-- Grid -->
+      <div >
+        {#if loading}
+          <div class="grid grid-cols-4 gap-3">
+            {#each Array(8) as _}
+              <div class="aspect-square animate-pulse rounded-lg bg-muted"></div>
+            {/each}
+          </div>
+        {:else if loadError}<div role="alert" class="space-y-3 py-8 text-center"><p class="text-sm text-destructive">{loadError}</p><Button size="sm" variant="outline" onclick={loadAssets}>Try again</Button></div>
+        {:else if filteredAssets.length === 0}
+          <div class="py-12 text-center text-sm text-muted-foreground">
+            {searchQuery ? "No files match your search" : "No files available"}
+          </div>
+        {:else}
+          <div class="grid grid-cols-4 gap-3">
+            {#each filteredAssets as asset (asset.id)}
+              <button
+                class="group relative overflow-hidden rounded-lg border text-left transition-all {selectedId ===
+                asset.id
+                  ? 'ring-2 ring-primary'
+                  : 'hover:ring-2 hover:ring-muted-foreground/30'}"
+                onclick={() => (selectedId = asset.id)}
+                ondblclick={confirmSelection}
+              >
+                {#if isImage(asset)}
+                  <div class="aspect-square bg-muted">
+                    <img
+                      src={assetSupportsTransforms(asset)
+                        ? assetUrl(asset, { preset: "thumb" })
+                        : assetUrl(asset)}
+                      alt={asset.original_name}
+                      class="size-full object-cover"
+                      loading="lazy"
+                    />
+                  </div>
+                {:else}
+                  {@const Icon = getFileIcon(asset.content_type)}
+                  <div
+                    class="flex aspect-square items-center justify-center bg-muted"
+                  >
+                    <Icon class="size-8 text-muted-foreground" />
+                  </div>
+                {/if}
+                <div class="p-1.5">
+                  <p class="truncate text-[10px]">{asset.original_name}</p>
+                  <p class="text-[10px] text-muted-foreground">
+                    {formatBytes(asset.size_bytes)}
+                  </p>
                 </div>
-              {:else}
-                {@const Icon = getFileIcon(asset.content_type)}
-                <div
-                  class="flex aspect-square items-center justify-center bg-muted"
-                >
-                  <Icon class="size-8 text-muted-foreground" />
-                </div>
-              {/if}
-              <div class="p-1.5">
-                <p class="truncate text-[10px]">{asset.original_name}</p>
-                <p class="text-[10px] text-muted-foreground">
-                  {formatBytes(asset.size_bytes)}
-                </p>
-              </div>
-              {#if selectedId === asset.id}
-                <div
-                  class="absolute right-1 top-1 rounded-full bg-primary p-0.5"
-                >
-                  <Check class="size-3 text-primary-foreground" />
-                </div>
-              {/if}
-            </button>
-          {/each}
-        </div>
-      {/if}
-    </div>
+                {#if selectedId === asset.id}
+                  <div
+                    class="absolute right-1 top-1 rounded-full bg-primary p-0.5"
+                  >
+                    <Check class="size-3 text-primary-foreground" />
+                  </div>
+                {/if}
+              </button>
+            {/each}
+          </div>
+        {/if}
+      </div>
+    </Dialog.Body>
 
     <Dialog.Footer>
       <Button variant="outline" onclick={() => onopenchange?.(false)}>

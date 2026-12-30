@@ -1,3 +1,4 @@
+import Body from "./sheet-body.svelte";
 import Root from "./sheet.svelte";
 import Portal from "./sheet-portal.svelte";
 import Trigger from "./sheet-trigger.svelte";
@@ -10,6 +11,8 @@ import Title from "./sheet-title.svelte";
 import Description from "./sheet-description.svelte";
 
 export {
+	Body,
+	Body as SheetBody,
 	Root,
 	Close,
 	Trigger,

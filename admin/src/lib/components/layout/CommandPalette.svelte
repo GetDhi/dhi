@@ -578,78 +578,81 @@
 </script>
 
 <Dialog.Root bind:open>
-  <Dialog.Content class="overflow-hidden p-0 sm:max-w-lg">
-    <div class="flex items-center border-b px-3">
-      <Search class="size-4 shrink-0 text-muted-foreground" />
-      <input
-        type="text"
-        placeholder="Search this project..."
-        class="flex h-12 w-full bg-transparent px-3 py-2 text-sm outline-none placeholder:text-muted-foreground"
-        bind:value={query}
-        onkeydown={handleKeydown}
-      />
-      <kbd
-        class="rounded border bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground"
-      >
-        ESC
-      </kbd>
-    </div>
+  <Dialog.Content class="gap-0 p-0 sm:max-w-lg">
+    <Dialog.Header class="sr-only"><Dialog.Title>Search project</Dialog.Title></Dialog.Header>
+      <div class="flex shrink-0 items-center border-b px-3 pr-14">
+        <Search class="size-4 shrink-0 text-muted-foreground" />
+        <input
+          type="text"
+          placeholder="Search this project..."
+          class="flex h-12 w-full bg-transparent px-3 py-2 text-sm outline-none placeholder:text-muted-foreground"
+          bind:value={query}
+          onkeydown={handleKeydown}
+        />
+        <kbd
+          class="rounded border bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground"
+        >
+          ESC
+        </kbd>
+      </div>
 
-    <div class="max-h-80 overflow-y-auto p-1">
-      {#if flatFiltered.length === 0}
-        <div class="py-8 text-center text-sm text-muted-foreground">
-          {#if remoteLoading}
-            Searching…
-          {:else}
-            No results found for "{query}"
-          {/if}
-        </div>
-      {:else}
-        {#each Object.entries(groupedCommands) as [category, items]}
-          <div class="px-2 py-1.5">
-            <p class="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-              {category}
-            </p>
+    <Dialog.Body>
+      <div class="p-1">
+        {#if flatFiltered.length === 0}
+          <div class="py-8 text-center text-sm text-muted-foreground">
+            {#if remoteLoading}
+              Searching…
+            {:else}
+              No results found for "{query}"
+            {/if}
           </div>
-          {#each items as item}
-            {@const globalIndex = flatFiltered.indexOf(item)}
-            <button
-              class={`flex w-full items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors ${globalIndex === selectedIndex ? "bg-accent text-accent-foreground" : "text-foreground hover:bg-accent/50"}`}
-              onclick={() => item.action()}
-              onmouseenter={() => (selectedIndex = globalIndex)}
-            >
-              <item.icon class="size-4 shrink-0 text-muted-foreground" />
-              <div class="min-w-0 flex-1 text-left">
-                <p class="truncate">{item.label}</p>
-                {#if item.description}
-                  <p class="truncate text-xs text-muted-foreground">
-                    {item.description}
-                  </p>
-                {/if}
-              </div>
-              <ArrowRight class="size-3 shrink-0 text-muted-foreground/50" />
-            </button>
+        {:else}
+          {#each Object.entries(groupedCommands) as [category, items]}
+            <div class="px-2 py-1.5">
+              <p class="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                {category}
+              </p>
+            </div>
+            {#each items as item}
+              {@const globalIndex = flatFiltered.indexOf(item)}
+              <button
+                class={`flex w-full items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors ${globalIndex === selectedIndex ? "bg-accent text-accent-foreground" : "text-foreground hover:bg-accent/50"}`}
+                onclick={() => item.action()}
+                onmouseenter={() => (selectedIndex = globalIndex)}
+              >
+                <item.icon class="size-4 shrink-0 text-muted-foreground" />
+                <div class="min-w-0 flex-1 text-left">
+                  <p class="truncate">{item.label}</p>
+                  {#if item.description}
+                    <p class="truncate text-xs text-muted-foreground">
+                      {item.description}
+                    </p>
+                  {/if}
+                </div>
+                <ArrowRight class="size-3 shrink-0 text-muted-foreground/50" />
+              </button>
+            {/each}
           {/each}
-        {/each}
-      {/if}
-    </div>
-
-    <div
-      class="flex items-center justify-between border-t px-3 py-2 text-[10px] text-muted-foreground"
-    >
-      <div class="flex items-center gap-2">
-        <kbd class="rounded border bg-muted px-1 py-0.5 font-mono">↑↓</kbd>
-        <span>navigate</span>
-        <kbd class="rounded border bg-muted px-1 py-0.5 font-mono">↵</kbd>
-        <span>select</span>
-      </div>
-      <div class="flex items-center gap-2">
-        {#if remoteLoading}
-          <Loader2 class="size-3 animate-spin" />
-          <span>searching</span>
         {/if}
-        <span>{flatFiltered.length} results</span>
       </div>
-    </div>
+
+      <div
+        class="flex items-center justify-between border-t px-3 py-2 text-[10px] text-muted-foreground"
+      >
+        <div class="flex items-center gap-2">
+          <kbd class="rounded border bg-muted px-1 py-0.5 font-mono">↑↓</kbd>
+          <span>navigate</span>
+          <kbd class="rounded border bg-muted px-1 py-0.5 font-mono">↵</kbd>
+          <span>select</span>
+        </div>
+        <div class="flex items-center gap-2">
+          {#if remoteLoading}
+            <Loader2 class="size-3 animate-spin" />
+            <span>searching</span>
+          {/if}
+          <span>{flatFiltered.length} results</span>
+        </div>
+      </div>
+    </Dialog.Body>
   </Dialog.Content>
 </Dialog.Root>

@@ -758,7 +758,9 @@
         unassigned first.
       </Dialog.Description>
     </Dialog.Header>
-    {#if deleteError}<p role="alert" class="text-sm text-destructive">{deleteError}</p>{/if}
+    <Dialog.Body>
+      {#if deleteError}<p role="alert" class="text-sm text-destructive">{deleteError}</p>{/if}
+    </Dialog.Body>
     <Dialog.Footer>
       <Button variant="outline" disabled={deleting} onclick={() => (deleteTarget = null)}>
         Cancel

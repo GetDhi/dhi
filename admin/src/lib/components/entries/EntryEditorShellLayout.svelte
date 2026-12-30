@@ -1068,14 +1068,14 @@
         open={props.leftRailOpen}
         onOpenChange={(open) => props.onsetleftrailopen?.(open)}
       >
-        <Sheet.Content side="left" class="gap-0 overflow-hidden p-0 sm:max-w-md">
+        <Sheet.Content side="left" class="gap-0 p-0 sm:max-w-md">
           <Sheet.Header class="shrink-0 border-b px-5 py-4 pr-14 text-left">
             <Sheet.Title>Navigation</Sheet.Title>
             <Sheet.Description>Outline, locales, and entry context.</Sheet.Description>
           </Sheet.Header>
-          <div class="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain">
-            {@render LeftRailContent(true)}
-          </div>
+          <Sheet.Body>
+              {@render LeftRailContent(true)}
+          </Sheet.Body>
         </Sheet.Content>
       </Sheet.Root>
     {/if}
@@ -1085,7 +1085,7 @@
         open={props.rightRailOpen}
         onOpenChange={(open) => props.onsetrightrailopen?.(open)}
       >
-        <Sheet.Content side="right" class="gap-0 overflow-hidden p-0 sm:max-w-lg">
+        <Sheet.Content side="right" class="gap-0 p-0 sm:max-w-lg">
           <Sheet.Header class="shrink-0 border-b px-5 py-4 pr-14 text-left">
             <Sheet.Title>{rightPanelTitle}</Sheet.Title>
             <Sheet.Description class="sr-only">{rightPanelDescription}</Sheet.Description>
@@ -1093,9 +1093,9 @@
           <div class="shrink-0 border-b bg-background">
             {@render RightDock(true)}
           </div>
-          <div class="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4">
-            {@render RightPanelBody()}
-          </div>
+          <Sheet.Body class="px-5 py-4">
+              {@render RightPanelBody()}
+          </Sheet.Body>
         </Sheet.Content>
       </Sheet.Root>
     {/if}

@@ -35,3 +35,23 @@ preservation of unsaved text. Assertions check viewport bounds and whether close
 controls can actually be clicked through the active overlay stack. Firefox checks
 use desktop Firefox with touch and phone viewports; they do not replace a check
 on physical Android Firefox.
+
+# Dialog and sheet browser checks
+
+The same isolated runner also includes `modal-scrolling.spec.ts`:
+
+```sh
+npm --prefix admin run test:editor -- modal-scrolling --project=desktop-short --project=phone-390 --project=phone-landscape
+```
+
+These checks exercise wheel input, Home/End/PageDown, Tab focus containment,
+and Chromium touch swipes sent through the browser's input system. They cover
+organization creation and duplication, native required-field validation and
+Enter submission, failure retention, fixed headers/footers, nested sheet selects,
+long import confirmations, tabbed role editing, and appearance iframe scrolling.
+The form submission failure and long import warnings are mocked locally; the
+checks do not create organizations or import content. The `desktop-short` project
+uses 1280 × 500 to cover the original clipping failure.
+
+Touch checks use Chromium's touch input emulation. They do not replace a physical
+phone check, particularly for a software keyboard or a browser's collapsing bars.

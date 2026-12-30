@@ -178,154 +178,156 @@
       <Dialog.Description>{dialogDescription}</Dialog.Description>
     </Dialog.Header>
 
-    {#if request}
-      <form
-        class="space-y-4"
-        onsubmit={(event) => {
-          event.preventDefault();
-          submit();
-        }}
-      >
-        {#if request.kind === "embed"}
-          <div class="grid gap-4 sm:grid-cols-[12rem,1fr]">
-            <div class="space-y-2">
-              <Label for="editor-embed-provider">Provider</Label>
-              <Select.Root
-                type="single"
-                value={embedProvider}
-                onValueChange={(value) => {
-                  if (value) {
-                    embedProvider = value as SupportedEmbedProvider;
-                  }
-                }}
-              >
-                <Select.Trigger id="editor-embed-provider" class="w-full">
-                  {supportedEmbedProviderLabel(embedProvider)}
-                </Select.Trigger>
-                <Select.Content>
-                  {#each supportedEmbedProviders() as provider}
-                    <Select.Item value={provider}>
-                      {supportedEmbedProviderLabel(provider)}
-                    </Select.Item>
-                  {/each}
-                </Select.Content>
-              </Select.Root>
-            </div>
+    <Dialog.Body>
+      {#if request}
+        <form
+          class="space-y-4"
+          onsubmit={(event) => {
+            event.preventDefault();
+            submit();
+          }}
+        >
+          {#if request.kind === "embed"}
+            <div class="grid gap-4 sm:grid-cols-[12rem,1fr]">
+              <div class="space-y-2">
+                <Label for="editor-embed-provider">Provider</Label>
+                <Select.Root
+                  type="single"
+                  value={embedProvider}
+                  onValueChange={(value) => {
+                    if (value) {
+                      embedProvider = value as SupportedEmbedProvider;
+                    }
+                  }}
+                >
+                  <Select.Trigger id="editor-embed-provider" class="w-full">
+                    {supportedEmbedProviderLabel(embedProvider)}
+                  </Select.Trigger>
+                  <Select.Content>
+                    {#each supportedEmbedProviders() as provider}
+                      <Select.Item value={provider}>
+                        {supportedEmbedProviderLabel(provider)}
+                      </Select.Item>
+                    {/each}
+                  </Select.Content>
+                </Select.Root>
+              </div>
 
+              <div class="space-y-2">
+                <Label for="editor-embed-url">Embed URL</Label>
+                <Input
+                  id="editor-embed-url"
+                  bind:value={draftValue}
+                  bind:ref={primaryField}
+                  placeholder={supportedEmbedProviderExample(embedProvider)}
+                  onkeydown={handleKeydown}
+                />
+                <p class="text-xs text-muted-foreground">
+                  Example: <code>{supportedEmbedProviderExample(embedProvider)}</code>
+                </p>
+              </div>
+            </div>
+          {:else if request.kind === "mermaid"}
             <div class="space-y-2">
-              <Label for="editor-embed-url">Embed URL</Label>
+              <Label for="editor-mermaid-source">Mermaid source</Label>
+              <textarea
+                id="editor-mermaid-source"
+                bind:value={draftValue}
+                bind:this={primaryField}
+                rows="10"
+                onkeydown={handleKeydown}
+                class="dark:bg-input/30 border-input focus-visible:border-ring focus-visible:ring-ring/50 min-h-48 w-full rounded-md border bg-transparent px-3 py-2 text-sm shadow-xs outline-none focus-visible:ring-3"
+                placeholder={`flowchart TD\n  Start --> Review\n  Review --> Publish`}
+              ></textarea>
+              <p class="text-xs text-muted-foreground">
+                Multi-line diagrams belong here, not in a browser prompt. Use <kbd class="rounded border px-1 py-0.5 text-[10px]">Ctrl</kbd>/<kbd class="rounded border px-1 py-0.5 text-[10px]">Cmd</kbd> + <kbd class="rounded border px-1 py-0.5 text-[10px]">Enter</kbd> to save quickly.
+              </p>
+            </div>
+          {:else if request.kind === "blockMath"}
+            <div class="space-y-2">
+              <Label for="editor-block-math">LaTeX source</Label>
+              <textarea
+                id="editor-block-math"
+                bind:value={draftValue}
+                bind:this={primaryField}
+                rows="6"
+                onkeydown={handleKeydown}
+                class="dark:bg-input/30 border-input focus-visible:border-ring focus-visible:ring-ring/50 min-h-32 w-full rounded-md border bg-transparent px-3 py-2 font-mono text-sm shadow-xs outline-none focus-visible:ring-3"
+                placeholder={`\\int_0^1 x^2\\,dx = \\frac{1}{3}`}
+              ></textarea>
+            </div>
+          {:else}
+            <div class="space-y-2">
+              <Label
+                for={request.kind === "link"
+                  ? "editor-link-value"
+                  : request.kind === "mention"
+                    ? "editor-mention-value"
+                    : request.kind === "inlineMath"
+                      ? "editor-inline-math-value"
+                      : request.kind === "youtube"
+                        ? "editor-youtube-value"
+                        : "editor-twitch-value"}
+              >
+                {#if request.kind === "link"}
+                  URL
+                {:else if request.kind === "mention"}
+                  Mention label
+                {:else if request.kind === "inlineMath"}
+                  LaTeX source
+                {:else if request.kind === "youtube"}
+                  YouTube URL
+                {:else}
+                  Twitch URL
+                {/if}
+              </Label>
               <Input
-                id="editor-embed-url"
+                id={request.kind === "link"
+                  ? "editor-link-value"
+                  : request.kind === "mention"
+                    ? "editor-mention-value"
+                    : request.kind === "inlineMath"
+                      ? "editor-inline-math-value"
+                      : request.kind === "youtube"
+                        ? "editor-youtube-value"
+                        : "editor-twitch-value"}
                 bind:value={draftValue}
                 bind:ref={primaryField}
-                placeholder={supportedEmbedProviderExample(embedProvider)}
                 onkeydown={handleKeydown}
+                placeholder={request.kind === "link"
+                  ? "https://example.com"
+                  : request.kind === "mention"
+                    ? "Ada Lovelace"
+                    : request.kind === "inlineMath"
+                      ? "E = mc^2"
+                      : request.kind === "youtube"
+                        ? "https://www.youtube.com/watch?v=..."
+                        : "https://www.twitch.tv/videos/..."}
               />
-              <p class="text-xs text-muted-foreground">
-                Example: <code>{supportedEmbedProviderExample(embedProvider)}</code>
-              </p>
-            </div>
-          </div>
-        {:else if request.kind === "mermaid"}
-          <div class="space-y-2">
-            <Label for="editor-mermaid-source">Mermaid source</Label>
-            <textarea
-              id="editor-mermaid-source"
-              bind:value={draftValue}
-              bind:this={primaryField}
-              rows="10"
-              onkeydown={handleKeydown}
-              class="dark:bg-input/30 border-input focus-visible:border-ring focus-visible:ring-ring/50 min-h-48 w-full rounded-md border bg-transparent px-3 py-2 text-sm shadow-xs outline-none focus-visible:ring-3"
-              placeholder={`flowchart TD\n  Start --> Review\n  Review --> Publish`}
-            ></textarea>
-            <p class="text-xs text-muted-foreground">
-              Multi-line diagrams belong here, not in a browser prompt. Use <kbd class="rounded border px-1 py-0.5 text-[10px]">Ctrl</kbd>/<kbd class="rounded border px-1 py-0.5 text-[10px]">Cmd</kbd> + <kbd class="rounded border px-1 py-0.5 text-[10px]">Enter</kbd> to save quickly.
-            </p>
-          </div>
-        {:else if request.kind === "blockMath"}
-          <div class="space-y-2">
-            <Label for="editor-block-math">LaTeX source</Label>
-            <textarea
-              id="editor-block-math"
-              bind:value={draftValue}
-              bind:this={primaryField}
-              rows="6"
-              onkeydown={handleKeydown}
-              class="dark:bg-input/30 border-input focus-visible:border-ring focus-visible:ring-ring/50 min-h-32 w-full rounded-md border bg-transparent px-3 py-2 font-mono text-sm shadow-xs outline-none focus-visible:ring-3"
-              placeholder={`\\int_0^1 x^2\\,dx = \\frac{1}{3}`}
-            ></textarea>
-          </div>
-        {:else}
-          <div class="space-y-2">
-            <Label
-              for={request.kind === "link"
-                ? "editor-link-value"
-                : request.kind === "mention"
-                  ? "editor-mention-value"
-                  : request.kind === "inlineMath"
-                    ? "editor-inline-math-value"
-                    : request.kind === "youtube"
-                      ? "editor-youtube-value"
-                      : "editor-twitch-value"}
-            >
-              {#if request.kind === "link"}
-                URL
-              {:else if request.kind === "mention"}
-                Mention label
+              {#if request.kind === "mention"}
+                <p class="text-xs text-muted-foreground">
+                  This will be saved as <code>@{draftValue.trim() || "mention"}</code> with ID <code>{slugifyMentionID(draftValue)}</code>.
+                </p>
+              {:else if request.kind === "link" && request.selectionText}
+                <p class="text-xs text-muted-foreground">
+                  The current selection <span class="font-medium text-foreground">“{request.selectionText}”</span> will use this link.
+                </p>
               {:else if request.kind === "inlineMath"}
-                LaTeX source
-              {:else if request.kind === "youtube"}
-                YouTube URL
-              {:else}
-                Twitch URL
+                <p class="text-xs text-muted-foreground">
+                  Enter the raw LaTeX expression only. The editor handles rendering for you.
+                </p>
               {/if}
-            </Label>
-            <Input
-              id={request.kind === "link"
-                ? "editor-link-value"
-                : request.kind === "mention"
-                  ? "editor-mention-value"
-                  : request.kind === "inlineMath"
-                    ? "editor-inline-math-value"
-                    : request.kind === "youtube"
-                      ? "editor-youtube-value"
-                      : "editor-twitch-value"}
-              bind:value={draftValue}
-              bind:ref={primaryField}
-              onkeydown={handleKeydown}
-              placeholder={request.kind === "link"
-                ? "https://example.com"
-                : request.kind === "mention"
-                  ? "Ada Lovelace"
-                  : request.kind === "inlineMath"
-                    ? "E = mc^2"
-                    : request.kind === "youtube"
-                      ? "https://www.youtube.com/watch?v=..."
-                      : "https://www.twitch.tv/videos/..."}
-            />
-            {#if request.kind === "mention"}
-              <p class="text-xs text-muted-foreground">
-                This will be saved as <code>@{draftValue.trim() || "mention"}</code> with ID <code>{slugifyMentionID(draftValue)}</code>.
-              </p>
-            {:else if request.kind === "link" && request.selectionText}
-              <p class="text-xs text-muted-foreground">
-                The current selection <span class="font-medium text-foreground">“{request.selectionText}”</span> will use this link.
-              </p>
-            {:else if request.kind === "inlineMath"}
-              <p class="text-xs text-muted-foreground">
-                Enter the raw LaTeX expression only. The editor handles rendering for you.
-              </p>
-            {/if}
-          </div>
-        {/if}
+            </div>
+          {/if}
 
-        {#if validationMessage}
-          <div class="rounded-lg border border-amber-300/60 bg-amber-50 px-3 py-2 text-xs text-amber-950">
-            {validationMessage}
-          </div>
-        {/if}
-      </form>
-    {/if}
+          {#if validationMessage}
+            <div class="rounded-lg border border-amber-300/60 bg-amber-50 px-3 py-2 text-xs text-amber-950">
+              {validationMessage}
+            </div>
+          {/if}
+        </form>
+      {/if}
+    </Dialog.Body>
 
     <Dialog.Footer>
       {#if request?.kind === "link" && request.mode === "edit"}

@@ -285,28 +285,30 @@
         e.preventDefault();
         handleCreate();
       }}
-      class="space-y-4"
+
     >
-      <div class="space-y-2">
-        <label for="col-label" class="text-sm font-medium">Label</label>
-        <Input
-          id="col-label"
-          placeholder="e.g. Blog Posts"
-          bind:value={newLabel}
-          required
-        />
-      </div>
-      <div class="space-y-2">
-        <label for="col-name" class="text-sm font-medium">API name</label>
-        <Input
-          id="col-name"
-          placeholder={autoName || "auto-generated from label"}
-          bind:value={newName}
-        />
-        <p class="text-xs text-muted-foreground">
-          Used in API URLs. Leave blank to auto-generate from label.
-        </p>
-      </div>
+      <Dialog.Body>
+        <div class="space-y-2">
+          <label for="col-label" class="text-sm font-medium">Label</label>
+          <Input
+            id="col-label"
+            placeholder="e.g. Blog Posts"
+            bind:value={newLabel}
+            required
+          />
+        </div>
+        <div class="space-y-2">
+          <label for="col-name" class="text-sm font-medium">API name</label>
+          <Input
+            id="col-name"
+            placeholder={autoName || "auto-generated from label"}
+            bind:value={newName}
+          />
+          <p class="text-xs text-muted-foreground">
+            Used in API URLs. Leave blank to auto-generate from label.
+          </p>
+        </div>
+      </Dialog.Body>
       <Dialog.Footer>
         <Button variant="outline" type="button" onclick={() => (showCreate = false)}>
           Cancel
@@ -324,11 +326,13 @@
   <AlertDialog.Content>
     <AlertDialog.Header>
       <AlertDialog.Title>Delete collection</AlertDialog.Title>
-      <AlertDialog.Description>
-        Delete the "{deleteTarget}" collection? Deletion is blocked while the collection still has entries,
-        is referenced by relation fields, or is used by site settings.
-      </AlertDialog.Description>
     </AlertDialog.Header>
+    <AlertDialog.Body>
+      <AlertDialog.Description>
+          Delete the "{deleteTarget}" collection? Deletion is blocked while the collection still has entries,
+          is referenced by relation fields, or is used by site settings.
+        </AlertDialog.Description>
+    </AlertDialog.Body>
     <AlertDialog.Footer>
       <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
       <AlertDialog.Action

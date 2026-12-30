@@ -483,86 +483,87 @@
     if (!saving) showEditor = open;
   }}
 >
-  <Dialog.Content class="max-h-[85vh] overflow-y-auto sm:max-w-lg">
+  <Dialog.Content class="sm:max-w-lg">
     <Dialog.Header>
       <Dialog.Title>{editingWebhook ? "Edit webhook" : "Create webhook"}</Dialog.Title>
     </Dialog.Header>
     <form
-      class="space-y-4"
       onsubmit={(e) => {
         e.preventDefault();
         saveWebhook();
       }}
     >
-      <fieldset disabled={saving} class="min-w-0 space-y-4">
-        <div class="space-y-2">
-          <label for="wh-name" class="text-sm font-medium">Name</label>
-          <Input id="wh-name" bind:value={whName} placeholder="Editorial notifications" required />
-        </div>
-        <div class="space-y-2">
-          <label for="wh-url" class="text-sm font-medium">URL</label>
-          <Input
-            id="wh-url"
-            type="url"
-            bind:value={whUrl}
-            placeholder="https://example.com/webhook"
-            required
-          />
-        </div>
-        <div class="space-y-2">
-          <label for="wh-secret" class="text-sm font-medium">
-            Secret <span class="font-normal text-muted-foreground">(optional)</span>
-          </label>
-          <Input id="wh-secret" type="password" bind:value={whSecret} autocomplete="new-password" />
-          <p class="text-xs text-muted-foreground">
-            Payloads are signed with HMAC-SHA256 when a secret is configured.
-          </p>
-        </div>
-
-        <Separator />
-
-        <div class="space-y-2">
-          <p class="text-sm font-medium">Events</p>
-          <div class="max-h-64 overflow-y-auto grid gap-2 sm:grid-cols-2">
-            {#each automationEvents as event}
-              <label class="flex items-start gap-2 rounded-md border p-2">
-                <Checkbox
-                  aria-label={event.label}
-                  checked={whEvents.has(event.name)}
-                  onCheckedChange={() => toggleEvent(event.name)}
-                />
-                <div class="space-y-1">
-                  <span class="text-xs">{event.label}</span>
-                </div>
-              </label>
-            {/each}
-          </div>
-        </div>
-
-        <Separator />
-
-        <div class="grid gap-4 sm:grid-cols-2">
-          <div class="flex items-center justify-between rounded-lg border px-3 py-3">
-            <div>
-              <p class="text-sm font-medium">Enabled</p>
-              <p class="text-xs text-muted-foreground">Start delivering immediately</p>
-            </div>
-            <Switch.Root aria-label="Enabled" bind:checked={whEnabled} />
+      <Dialog.Body>
+        <fieldset disabled={saving} class="min-w-0 space-y-4">
+          <div class="space-y-2">
+            <label for="wh-name" class="text-sm font-medium">Name</label>
+            <Input id="wh-name" bind:value={whName} placeholder="Editorial notifications" required />
           </div>
           <div class="space-y-2">
-            <label for="wh-retries" class="text-sm font-medium">Delivery attempts</label>
+            <label for="wh-url" class="text-sm font-medium">URL</label>
             <Input
-              id="wh-retries"
-              type="number"
-              min="1"
-              max="10"
-              bind:value={whRetryCount}
-              class="w-24"
+              id="wh-url"
+              type="url"
+              bind:value={whUrl}
+              placeholder="https://example.com/webhook"
+              required
             />
           </div>
-        </div>
-      </fieldset>
-      {#if editorError}<p role="alert" class="text-sm text-destructive">{editorError}</p>{/if}
+          <div class="space-y-2">
+            <label for="wh-secret" class="text-sm font-medium">
+              Secret <span class="font-normal text-muted-foreground">(optional)</span>
+            </label>
+            <Input id="wh-secret" type="password" bind:value={whSecret} autocomplete="new-password" />
+            <p class="text-xs text-muted-foreground">
+              Payloads are signed with HMAC-SHA256 when a secret is configured.
+            </p>
+          </div>
+
+          <Separator />
+
+          <div class="space-y-2">
+            <p class="text-sm font-medium">Events</p>
+            <div class="grid gap-2 sm:grid-cols-2">
+              {#each automationEvents as event}
+                <label class="flex items-start gap-2 rounded-md border p-2">
+                  <Checkbox
+                    aria-label={event.label}
+                    checked={whEvents.has(event.name)}
+                    onCheckedChange={() => toggleEvent(event.name)}
+                  />
+                  <div class="space-y-1">
+                    <span class="text-xs">{event.label}</span>
+                  </div>
+                </label>
+              {/each}
+            </div>
+          </div>
+
+          <Separator />
+
+          <div class="grid gap-4 sm:grid-cols-2">
+            <div class="flex items-center justify-between rounded-lg border px-3 py-3">
+              <div>
+                <p class="text-sm font-medium">Enabled</p>
+                <p class="text-xs text-muted-foreground">Start delivering immediately</p>
+              </div>
+              <Switch.Root aria-label="Enabled" bind:checked={whEnabled} />
+            </div>
+            <div class="space-y-2">
+              <label for="wh-retries" class="text-sm font-medium">Delivery attempts</label>
+              <Input
+                id="wh-retries"
+                type="number"
+                min="1"
+                max="10"
+                bind:value={whRetryCount}
+                class="w-24"
+              />
+            </div>
+          </div>
+        </fieldset>
+        {#if editorError}<p role="alert" class="text-sm text-destructive">{editorError}</p>{/if}
+      </Dialog.Body>
       <Dialog.Footer>
         <Button
           variant="outline"
@@ -587,7 +588,7 @@
 
 <Dialog.Root bind:open={showLogs}>
   <Dialog.Content
-    class="flex h-[min(85dvh,44rem)] w-[calc(100%-2rem)] max-h-[85dvh] min-w-0 flex-col overflow-hidden sm:max-w-3xl"
+    class="h-[min(44rem,calc(100dvh-2rem))] sm:max-w-3xl"
   >
     <Dialog.Header class="min-w-0 shrink-0 pr-8 break-words [overflow-wrap:anywhere]">
       <Dialog.Title>Delivery logs</Dialog.Title>
@@ -595,85 +596,87 @@
         {logsTarget?.name ?? "Webhook"}
       </Dialog.Description>
     </Dialog.Header>
-    <div class="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain" aria-busy={logsLoading}>
-      {#if logsLoading}
-        <div
-          role="status"
-          class="flex items-center justify-center gap-2 py-8 text-sm text-muted-foreground"
-        >
-          <Loader2 class="size-5 animate-spin" />Loading…
-        </div>
-      {:else if logsError}
-        <div role="alert" class="space-y-3 py-8 text-center">
-          <p class="text-sm text-destructive">{logsError}</p>
-          <Button variant="outline" onclick={() => loadLogs()}>Retry</Button>
-        </div>
-      {:else if logs.length === 0}
-        <p class="py-8 text-center text-sm text-muted-foreground">No delivery logs yet.</p>
-      {:else}
-        <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard users need to scroll the delivery table.) -->
-        <div
-          class="min-w-0 overflow-x-auto rounded-lg border"
-          role="region"
-          aria-label="Delivery logs"
-          tabindex="0"
-        >
-          <Table.Root>
-            <Table.Header>
-              <Table.Row>
-                <Table.Head>Event</Table.Head>
-                <Table.Head>Status</Table.Head>
-                <Table.Head>Code</Table.Head>
-                <Table.Head>Duration</Table.Head>
-                <Table.Head>Time</Table.Head>
-              </Table.Row>
-            </Table.Header>
-            <Table.Body>
-              {#each logs as log (log.id)}
+    <Dialog.Body>
+      <div class="min-h-0 min-w-0 flex-1" aria-busy={logsLoading}>
+        {#if logsLoading}
+          <div
+            role="status"
+            class="flex items-center justify-center gap-2 py-8 text-sm text-muted-foreground"
+          >
+            <Loader2 class="size-5 animate-spin" />Loading…
+          </div>
+        {:else if logsError}
+          <div role="alert" class="space-y-3 py-8 text-center">
+            <p class="text-sm text-destructive">{logsError}</p>
+            <Button variant="outline" onclick={() => loadLogs()}>Retry</Button>
+          </div>
+        {:else if logs.length === 0}
+          <p class="py-8 text-center text-sm text-muted-foreground">No delivery logs yet.</p>
+        {:else}
+          <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard users need to scroll the delivery table.) -->
+          <div
+            class="min-w-0 overflow-x-auto rounded-lg border"
+            role="region"
+            aria-label="Delivery logs"
+            tabindex="0"
+          >
+            <Table.Root>
+              <Table.Header>
                 <Table.Row>
-                  <Table.Cell>
-                    <button
-                      type="button"
-                      class="text-left font-mono text-xs underline underline-offset-4"
-                      onclick={() => openLogDetail(log)}
-                      aria-label={`Delivery ${log.event} at ${formatDate(log.created_at)}`}
-                    >
-                      {log.event}
-                    </button>
-                  </Table.Cell>
-                  <Table.Cell>
-                    <span class={statusColor(log.status)}>
-                      {#if log.status === "success"}
-                        <CheckCircle class="inline size-3" />
-                      {:else}
-                        <XCircle class="inline size-3" />
-                      {/if}
-                      {log.status}
-                    </span>
-                  </Table.Cell>
-                  <Table.Cell class="font-mono text-xs">{log.response_code}</Table.Cell>
-                  <Table.Cell class="text-muted-foreground">{log.duration_ms}ms</Table.Cell>
-                  <Table.Cell class="text-muted-foreground">
-                    {formatDate(log.created_at)}
-                  </Table.Cell>
+                  <Table.Head>Event</Table.Head>
+                  <Table.Head>Status</Table.Head>
+                  <Table.Head>Code</Table.Head>
+                  <Table.Head>Duration</Table.Head>
+                  <Table.Head>Time</Table.Head>
                 </Table.Row>
-              {/each}
-            </Table.Body>
-          </Table.Root>
-        </div>
+              </Table.Header>
+              <Table.Body>
+                {#each logs as log (log.id)}
+                  <Table.Row>
+                    <Table.Cell>
+                      <button
+                        type="button"
+                        class="text-left font-mono text-xs underline underline-offset-4"
+                        onclick={() => openLogDetail(log)}
+                        aria-label={`Delivery ${log.event} at ${formatDate(log.created_at)}`}
+                      >
+                        {log.event}
+                      </button>
+                    </Table.Cell>
+                    <Table.Cell>
+                      <span class={statusColor(log.status)}>
+                        {#if log.status === "success"}
+                          <CheckCircle class="inline size-3" />
+                        {:else}
+                          <XCircle class="inline size-3" />
+                        {/if}
+                        {log.status}
+                      </span>
+                    </Table.Cell>
+                    <Table.Cell class="font-mono text-xs">{log.response_code}</Table.Cell>
+                    <Table.Cell class="text-muted-foreground">{log.duration_ms}ms</Table.Cell>
+                    <Table.Cell class="text-muted-foreground">
+                      {formatDate(log.created_at)}
+                    </Table.Cell>
+                  </Table.Row>
+                {/each}
+              </Table.Body>
+            </Table.Root>
+          </div>
+        {/if}
+      </div>
+      {#if !logsError}
+        <AutomationHistoryPagination
+          label="Deliveries"
+          page={logsPage}
+          limit={logsLimit}
+          total={logsTotal}
+          loading={logsLoading}
+          onPageChange={(page) => loadLogs(page)}
+          onLimitChange={(limit) => loadLogs(1, limit)}
+        />
       {/if}
-    </div>
-    {#if !logsError}
-      <AutomationHistoryPagination
-        label="Deliveries"
-        page={logsPage}
-        limit={logsLimit}
-        total={logsTotal}
-        loading={logsLoading}
-        onPageChange={(page) => loadLogs(page)}
-        onLimitChange={(limit) => loadLogs(1, limit)}
-      />
-    {/if}
+    </Dialog.Body>
     <Dialog.Footer class="shrink-0">
       <Button variant="outline" disabled={logsLoading} onclick={() => loadLogs(1)}>Refresh</Button>
       <Button variant="outline" onclick={() => (showLogs = false)}>Close</Button>
@@ -683,7 +686,7 @@
 
 <Dialog.Root bind:open={showLogDetail}>
   <Dialog.Content
-    class="flex w-[calc(100%-2rem)] max-h-[85dvh] min-w-0 flex-col overflow-hidden sm:max-w-2xl"
+    class="sm:max-w-2xl"
   >
     <Dialog.Header class="min-w-0 shrink-0 pr-8 break-words [overflow-wrap:anywhere]">
       <Dialog.Title>Webhook delivery detail</Dialog.Title>
@@ -693,40 +696,42 @@
         {/if}
       </Dialog.Description>
     </Dialog.Header>
-    {#if logDetail}
-      <div
-        class="min-h-0 min-w-0 space-y-4 overflow-y-auto overscroll-contain [overflow-wrap:anywhere]"
-      >
-        <div class="grid min-w-0 grid-cols-2 gap-3 break-words sm:grid-cols-4">
-          <div class="min-w-0">
-            <p class="text-xs text-muted-foreground">Status</p>
-            <p class="text-sm font-medium">{logDetail.status}</p>
+    <Dialog.Body>
+      {#if logDetail}
+        <div
+          class="min-h-0 min-w-0 space-y-4 [overflow-wrap:anywhere]"
+        >
+          <div class="grid min-w-0 grid-cols-2 gap-3 break-words sm:grid-cols-4">
+            <div class="min-w-0">
+              <p class="text-xs text-muted-foreground">Status</p>
+              <p class="text-sm font-medium">{logDetail.status}</p>
+            </div>
+            <div class="min-w-0">
+              <p class="text-xs text-muted-foreground">HTTP code</p>
+              <p class="text-sm font-medium">{logDetail.response_code}</p>
+            </div>
+            <div class="min-w-0">
+              <p class="text-xs text-muted-foreground">Duration</p>
+              <p class="text-sm font-medium">{logDetail.duration_ms}ms</p>
+            </div>
+            <div class="min-w-0">
+              <p class="text-xs text-muted-foreground">Event</p>
+              <p class="text-sm font-medium">{logDetail.event}</p>
+            </div>
           </div>
-          <div class="min-w-0">
-            <p class="text-xs text-muted-foreground">HTTP code</p>
-            <p class="text-sm font-medium">{logDetail.response_code}</p>
-          </div>
-          <div class="min-w-0">
-            <p class="text-xs text-muted-foreground">Duration</p>
-            <p class="text-sm font-medium">{logDetail.duration_ms}ms</p>
-          </div>
-          <div class="min-w-0">
-            <p class="text-xs text-muted-foreground">Event</p>
-            <p class="text-sm font-medium">{logDetail.event}</p>
+          <div class="min-w-0 space-y-2">
+            <p class="text-sm font-medium">Response body</p>
+            <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard users need to scroll payloads.) -->
+            <pre
+              tabindex="0"
+              role="region"
+              aria-label="Response body"
+              class="w-full min-w-0 max-w-full max-h-64 overflow-auto rounded-lg bg-muted p-3 font-mono text-xs">{logDetail.response_body ||
+                "No response body recorded."}</pre>
           </div>
         </div>
-        <div class="min-w-0 space-y-2">
-          <p class="text-sm font-medium">Response body</p>
-          <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard users need to scroll payloads.) -->
-          <pre
-            tabindex="0"
-            role="region"
-            aria-label="Response body"
-            class="w-full min-w-0 max-w-full max-h-64 overflow-auto rounded-lg bg-muted p-3 font-mono text-xs">{logDetail.response_body ||
-              "No response body recorded."}</pre>
-        </div>
-      </div>
-    {/if}
+      {/if}
+    </Dialog.Body>
     <Dialog.Footer class="shrink-0">
       <Button variant="outline" onclick={() => (showLogDetail = false)}>Close</Button>
     </Dialog.Footer>
@@ -742,13 +747,15 @@
   <AlertDialog.Content>
     <AlertDialog.Header>
       <AlertDialog.Title>Delete webhook</AlertDialog.Title>
-      <AlertDialog.Description>
-        {#if deleteTarget}
-          Delete "{deleteTarget.name}"? This also removes its delivery logs.
-        {/if}
-      </AlertDialog.Description>
     </AlertDialog.Header>
-    {#if deleteError}<p role="alert" class="text-sm text-destructive">{deleteError}</p>{/if}
+    <AlertDialog.Body>
+      <AlertDialog.Description>
+          {#if deleteTarget}
+            Delete "{deleteTarget.name}"? This also removes its delivery logs.
+          {/if}
+        </AlertDialog.Description>
+      {#if deleteError}<p role="alert" class="text-sm text-destructive">{deleteError}</p>{/if}
+    </AlertDialog.Body>
     <AlertDialog.Footer>
       <AlertDialog.Cancel disabled={deleting}>Cancel</AlertDialog.Cancel>
       <Button variant="destructive" onclick={confirmDelete} disabled={deleting}>

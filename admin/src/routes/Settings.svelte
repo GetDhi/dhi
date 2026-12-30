@@ -1487,17 +1487,19 @@
         e.preventDefault();
         handleAddDomain();
       }}
-      class="space-y-4"
+
     >
-      <div class="space-y-2">
-        <label for="domain-name" class="text-sm font-medium">Domain</label>
-        <Input id="domain-name" placeholder="blog.example.com" bind:value={newDomain} disabled={addingDomain} required />
-      </div>
-      <label class="flex items-center gap-2">
-        <input type="checkbox" disabled={addingDomain} bind:checked={newDomainPrimary} class="size-4 rounded border" />
-        <span class="text-sm">Set as primary domain</span>
-      </label>
-      {#if actionError}<p role="alert" class="text-sm text-destructive">{actionError}</p>{/if}
+      <Dialog.Body>
+        <div class="space-y-2">
+          <label for="domain-name" class="text-sm font-medium">Domain</label>
+          <Input id="domain-name" placeholder="blog.example.com" bind:value={newDomain} disabled={addingDomain} required />
+        </div>
+        <label class="flex items-center gap-2">
+          <input type="checkbox" disabled={addingDomain} bind:checked={newDomainPrimary} class="size-4 rounded border" />
+          <span class="text-sm">Set as primary domain</span>
+        </label>
+        {#if actionError}<p role="alert" class="text-sm text-destructive">{actionError}</p>{/if}
+      </Dialog.Body>
       <Dialog.Footer>
         <Button
           variant="outline"
@@ -1528,58 +1530,60 @@
 
 <!-- Import confirmation -->
 <AlertDialog.Root bind:open={showImportConfirm}>
-  <AlertDialog.Content class="max-h-[85dvh] overflow-y-auto" onEscapeKeydown={(e) => { if (importing || transfering || deleteDomainPending) e.preventDefault(); }}>
+  <AlertDialog.Content onEscapeKeydown={(e) => { if (importing || transfering || deleteDomainPending) e.preventDefault(); }}>
     <AlertDialog.Header>
       <AlertDialog.Title>Import space</AlertDialog.Title>
-      <AlertDialog.Description>
-        This will create a new space from the reviewed export file. Existing spaces are not
-        affected.
-      </AlertDialog.Description>
     </AlertDialog.Header>
-    {#if importValidation}
-      <div class="space-y-4 text-sm">
-        <div class="grid gap-3 sm:grid-cols-2">
-          <label class="space-y-2"><span class="text-sm font-medium">Imported space name</span><Input bind:value={importName} disabled={importing} /></label>
-          <div class="space-y-2">
-            <label for="import-space-slug" class="text-sm font-medium">Imported space slug</label>
-            <Input id="import-space-slug" aria-describedby="import-slug-help" bind:value={importSlug} disabled={importing} placeholder="my-imported-space" />
-            <p id="import-slug-help" class="text-xs text-muted-foreground">Choose an unused slug. Lowercase letters, numbers, and hyphens.</p>
-          </div>
-        </div>
-        <div class="grid gap-3 sm:grid-cols-2">
-          <div class="rounded-lg border p-3">
-            <p class="text-[11px] uppercase tracking-wide text-muted-foreground">Collections</p>
-            <p class="mt-1 text-lg font-semibold">{importValidation.collections}</p>
-          </div>
-          <div class="rounded-lg border p-3">
-            <p class="text-[11px] uppercase tracking-wide text-muted-foreground">Entries</p>
-            <p class="mt-1 text-lg font-semibold">{importValidation.entries}</p>
-          </div>
+    <AlertDialog.Body>
+      <AlertDialog.Description>
+          This will create a new space from the reviewed export file. Existing spaces are not
+          affected.
+        </AlertDialog.Description>
+      {#if importValidation}
+            <div class="space-y-4 text-sm">
+              <div class="grid gap-3 sm:grid-cols-2">
+                <label class="space-y-2"><span class="text-sm font-medium">Imported space name</span><Input bind:value={importName} disabled={importing} /></label>
+                <div class="space-y-2">
+                  <label for="import-space-slug" class="text-sm font-medium">Imported space slug</label>
+                  <Input id="import-space-slug" aria-describedby="import-slug-help" bind:value={importSlug} disabled={importing} placeholder="my-imported-space" />
+                  <p id="import-slug-help" class="text-xs text-muted-foreground">Choose an unused slug. Lowercase letters, numbers, and hyphens.</p>
+                </div>
+              </div>
+              <div class="grid gap-3 sm:grid-cols-2">
+                <div class="rounded-lg border p-3">
+                  <p class="text-[11px] uppercase tracking-wide text-muted-foreground">Collections</p>
+                  <p class="mt-1 text-lg font-semibold">{importValidation.collections}</p>
+                </div>
+                <div class="rounded-lg border p-3">
+                  <p class="text-[11px] uppercase tracking-wide text-muted-foreground">Entries</p>
+                  <p class="mt-1 text-lg font-semibold">{importValidation.entries}</p>
+                </div>
 
-        </div>
-        {#if importValidation.warnings?.length}
-          <div class="rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-900">
-            <p class="font-medium">Warnings</p>
-            <ul class="mt-2 list-disc space-y-1 pl-5 text-xs">
-              {#each importValidation.warnings as warning}
-                <li>{warning}</li>
-              {/each}
-            </ul>
-          </div>
-        {/if}
-        {#if importValidation.errors?.length}
-          <div class="rounded-lg border border-red-200 bg-red-50 p-3 text-red-900">
-            <p class="font-medium">Errors</p>
-            <ul class="mt-2 list-disc space-y-1 pl-5 text-xs">
-              {#each importValidation.errors as error}
-                <li>{error}</li>
-              {/each}
-            </ul>
-          </div>
-        {/if}
-      </div>
-    {/if}
-    {#if actionError}<p role="alert" class="text-sm text-destructive">{actionError}</p>{/if}
+              </div>
+              {#if importValidation.warnings?.length}
+                <div class="rounded-lg border border-amber-200 bg-amber-50 p-3 text-amber-900">
+                  <p class="font-medium">Warnings</p>
+                  <ul class="mt-2 list-disc space-y-1 pl-5 text-xs">
+                    {#each importValidation.warnings as warning}
+                      <li>{warning}</li>
+                    {/each}
+                  </ul>
+                </div>
+              {/if}
+              {#if importValidation.errors?.length}
+                <div class="rounded-lg border border-red-200 bg-red-50 p-3 text-red-900">
+                  <p class="font-medium">Errors</p>
+                  <ul class="mt-2 list-disc space-y-1 pl-5 text-xs">
+                    {#each importValidation.errors as error}
+                      <li>{error}</li>
+                    {/each}
+                  </ul>
+                </div>
+              {/if}
+            </div>
+          {/if}
+      {#if actionError}<p role="alert" class="text-sm text-destructive">{actionError}</p>{/if}
+    </AlertDialog.Body>
     <AlertDialog.Footer>
       <AlertDialog.Cancel disabled={importing || transfering || deleteDomainPending}>Cancel</AlertDialog.Cancel>
       <Button onclick={handleImport} disabled={importing || !importValidation?.valid || !importName.trim() || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(importSlug)}>
@@ -1590,52 +1594,52 @@
 </AlertDialog.Root>
 
 <AlertDialog.Root bind:open={showTransferConfirm}>
-  <AlertDialog.Content class="max-h-[85dvh] overflow-y-auto" onEscapeKeydown={(e) => { if (importing || transfering || deleteDomainPending) e.preventDefault(); }}>
+  <AlertDialog.Content onEscapeKeydown={(e) => { if (importing || transfering || deleteDomainPending) e.preventDefault(); }}>
     <AlertDialog.Header>
       <AlertDialog.Title>Transfer this space?</AlertDialog.Title>
-      <AlertDialog.Description>
-        This moves the space into {transferPreview?.target_organization_name ??
-          "the selected organization"} and remaps every member and carried user reference by email.
-      </AlertDialog.Description>
     </AlertDialog.Header>
-
-    {#if transferPreview}
-      <div class="max-h-80 space-y-3 overflow-y-auto rounded-md border px-3 py-3">
-        <div class="flex items-center justify-between text-sm">
-          <span class="font-medium">Transfer review</span>
-          <Badge variant={transferPreview.unresolved_count === 0 ? "outline" : "destructive"}>
-            {transferPreview.unresolved_count === 0
-              ? "Ready"
-              : `${transferPreview.unresolved_count} unresolved`}
-          </Badge>
-        </div>
-        {#each transferPreview.member_mappings as mapping}
-          <div class="rounded-md border px-3 py-2 text-sm">
-            <div class="flex items-center justify-between gap-3">
-              <div class="min-w-0">
-                <p class="truncate font-medium">{mapping.name}</p>
-                <p class="truncate text-muted-foreground">{mapping.email}</p>
+    <AlertDialog.Body>
+      <AlertDialog.Description>
+          This moves the space into {transferPreview?.target_organization_name ??
+            "the selected organization"} and remaps every member and carried user reference by email.
+        </AlertDialog.Description>
+      {#if transferPreview}
+            <div class="space-y-3 rounded-md border px-3 py-3">
+              <div class="flex items-center justify-between text-sm">
+                <span class="font-medium">Transfer review</span>
+                <Badge variant={transferPreview.unresolved_count === 0 ? "outline" : "destructive"}>
+                  {transferPreview.unresolved_count === 0
+                    ? "Ready"
+                    : `${transferPreview.unresolved_count} unresolved`}
+                </Badge>
               </div>
-              <Badge variant={mapping.status === "ready" ? "outline" : "destructive"}>
-                {mapping.status}
-              </Badge>
+              {#each transferPreview.member_mappings as mapping}
+                <div class="rounded-md border px-3 py-2 text-sm">
+                  <div class="flex items-center justify-between gap-3">
+                    <div class="min-w-0">
+                      <p class="truncate font-medium">{mapping.name}</p>
+                      <p class="truncate text-muted-foreground">{mapping.email}</p>
+                    </div>
+                    <Badge variant={mapping.status === "ready" ? "outline" : "destructive"}>
+                      {mapping.status}
+                    </Badge>
+                  </div>
+                  <div class="mt-2 text-xs text-muted-foreground">
+                    {#if mapping.is_member}
+                      Current role: {mapping.role || "member"}
+                    {:else}
+                      Historical reference carried by this space
+                    {/if}
+                    {#if mapping.target_name}
+                      {" "}• Target account: {mapping.target_name}
+                    {/if}
+                  </div>
+                </div>
+              {/each}
             </div>
-            <div class="mt-2 text-xs text-muted-foreground">
-              {#if mapping.is_member}
-                Current role: {mapping.role || "member"}
-              {:else}
-                Historical reference carried by this space
-              {/if}
-              {#if mapping.target_name}
-                {" "}• Target account: {mapping.target_name}
-              {/if}
-            </div>
-          </div>
-        {/each}
-      </div>
-    {/if}
-
-    {#if actionError}<p role="alert" class="text-sm text-destructive">{actionError}</p>{/if}
+          {/if}
+      {#if actionError}<p role="alert" class="text-sm text-destructive">{actionError}</p>{/if}
+    </AlertDialog.Body>
     <AlertDialog.Footer>
       <AlertDialog.Cancel disabled={importing || transfering || deleteDomainPending}>Cancel</AlertDialog.Cancel>
       <Button
@@ -1649,16 +1653,18 @@
 </AlertDialog.Root>
 
 <AlertDialog.Root bind:open={showDeleteDomain}>
-  <AlertDialog.Content class="max-h-[85dvh] overflow-y-auto" onEscapeKeydown={(e) => { if (importing || transfering || deleteDomainPending) e.preventDefault(); }}>
+  <AlertDialog.Content onEscapeKeydown={(e) => { if (importing || transfering || deleteDomainPending) e.preventDefault(); }}>
     <AlertDialog.Header>
       <AlertDialog.Title>Remove domain</AlertDialog.Title>
-      <AlertDialog.Description>
-        {#if deletingDomain}
-          Remove <span class="font-medium">{deletingDomain.domain}</span> from this space?
-        {/if}
-      </AlertDialog.Description>
     </AlertDialog.Header>
-    {#if actionError}<p role="alert" class="text-sm text-destructive">{actionError}</p>{/if}
+    <AlertDialog.Body>
+      <AlertDialog.Description>
+          {#if deletingDomain}
+            Remove <span class="font-medium">{deletingDomain.domain}</span> from this space?
+          {/if}
+        </AlertDialog.Description>
+      {#if actionError}<p role="alert" class="text-sm text-destructive">{actionError}</p>{/if}
+    </AlertDialog.Body>
     <AlertDialog.Footer>
       <AlertDialog.Cancel disabled={deleteDomainPending}
         onclick={() => {

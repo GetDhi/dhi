@@ -1059,7 +1059,7 @@
 <Sheet.Root bind:open={showDetail}>
   <Sheet.Content
     side="right"
-    class="overflow-y-auto p-5 data-[side=right]:w-full data-[side=right]:sm:max-w-xl"
+    class="p-5 data-[side=right]:w-full data-[side=right]:sm:max-w-xl"
     aria-describedby={undefined}
   >
     <Sheet.Header class="p-0 pr-10">
@@ -1068,259 +1068,261 @@
       </Sheet.Title>
     </Sheet.Header>
 
-    {#if selectedAsset}
-      <div class="space-y-4">
-        <!-- Preview -->
-        {#if isImage(selectedAsset)}
-          <div class="overflow-hidden rounded-lg border bg-muted">
-            <img
-              src={selectedPreviewUrl}
-              alt={selectedAsset.original_name}
-              class="mx-auto max-h-64 object-contain"
-            />
-          </div>
-        {:else}
-          {@const Icon = getFileIcon(selectedAsset.content_type)}
-          <div class="flex items-center justify-center rounded-lg border bg-muted py-12">
-            <Icon class="size-16 text-muted-foreground" />
-          </div>
-        {/if}
-
-        <!-- Metadata editing -->
-        <div class="space-y-3">
-          <div class="space-y-2">
-            <label for="original-name" class="text-sm font-medium">File name</label>
-            <Input
-              id="original-name"
-              placeholder="hero-banner.jpg"
-              disabled={!canManage}
-              bind:value={editOriginalName}
-            />
-          </div>
-
+    <Sheet.Body>
+      {#if selectedAsset}
+        <div class="space-y-4">
+          <!-- Preview -->
           {#if isImage(selectedAsset)}
-            <div class="space-y-2">
-              <label for="alt-text" class="text-sm font-medium">Alt text</label>
-              <Input
-                id="alt-text"
-                placeholder="Describe this image for accessibility"
-                disabled={!canManage}
-                bind:value={editAltText}
-                class="flex-1"
+            <div class="overflow-hidden rounded-lg border bg-muted">
+              <img
+                src={selectedPreviewUrl}
+                alt={selectedAsset.original_name}
+                class="mx-auto max-h-64 object-contain"
               />
             </div>
-          {/if}
-
-          <div class="space-y-2">
-            <label for="folder-path" class="text-sm font-medium">Folder</label>
-            <select
-              id="folder-path"
-              aria-label="File folder"
-              class="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
-              bind:value={editFolderPath}
-              disabled={!canManage}
-            >
-              <option value="">Media</option>{#each allFolderPaths as path}<option value={path}>
-                  Media / {path.split("/").join(" / ")}
-                </option>{/each}
-            </select>
-          </div>
-
-          <Button
-            variant="outline"
-            size="sm"
-            onclick={saveAssetMetadata}
-            disabled={savingAlt || !canManage}
-          >
-            {#if savingAlt}
-              <Loader2 class="mr-2 size-4 animate-spin" />
-              Saving...
-            {:else}
-              <Save class="mr-2 size-4" />
-              Save details
-            {/if}
-          </Button>
-        </div>
-
-        <!-- Metadata -->
-        <div class="space-y-2 text-sm">
-          <div class="flex justify-between">
-            <span class="text-muted-foreground">Type</span>
-            <span>{selectedAsset.content_type}</span>
-          </div>
-          <div class="flex justify-between">
-            <span class="text-muted-foreground">Size</span>
-            <span>{formatBytes(selectedAsset.size_bytes)}</span>
-          </div>
-          {#if selectedAsset.width && selectedAsset.height}
-            <div class="flex justify-between">
-              <span class="text-muted-foreground">Dimensions</span>
-              <span>{selectedAsset.width} × {selectedAsset.height}</span>
+          {:else}
+            {@const Icon = getFileIcon(selectedAsset.content_type)}
+            <div class="flex items-center justify-center rounded-lg border bg-muted py-12">
+              <Icon class="size-16 text-muted-foreground" />
             </div>
           {/if}
-          <div class="flex justify-between">
-            <span class="text-muted-foreground">Uploaded</span>
-            <span>
-              {regionalFormatDate(selectedAsset.created_at)}
-            </span>
-          </div>
-          <div class="flex justify-between">
-            <span class="text-muted-foreground">ID</span>
-            <span class="font-mono text-xs">
-              {selectedAsset.id}
-            </span>
-          </div>
-        </div>
 
-        {#if assetSupportsTransforms(selectedAsset)}
-          {@const assetForTransforms = selectedAsset}
-          <div class="space-y-3 rounded-lg border bg-muted/20 p-3">
-            <div class="flex items-center gap-2 text-sm font-medium">
-              <Wand2 class="size-4 text-muted-foreground" />
-              Image transforms
+          <!-- Metadata editing -->
+          <div class="space-y-3">
+            <div class="space-y-2">
+              <label for="original-name" class="text-sm font-medium">File name</label>
+              <Input
+                id="original-name"
+                placeholder="hero-banner.jpg"
+                disabled={!canManage}
+                bind:value={editOriginalName}
+              />
             </div>
 
-            <div class="grid gap-3 sm:grid-cols-2">
-              {#each ASSET_TRANSFORM_PRESETS as preset}
-                <div class="min-w-0 overflow-hidden rounded-lg border bg-background">
-                  <div class="aspect-[4/3] bg-muted">
-                    <img
-                      src={assetUrl(assetForTransforms, { preset: preset.key })}
-                      alt={`${assetForTransforms.original_name} ${preset.label}`}
-                      class="size-full object-cover"
-                      loading="lazy"
-                    />
-                  </div>
-                  <div class="space-y-2 p-3">
-                    <div class="flex items-center justify-between">
-                      <div>
-                        <p class="text-sm font-medium">{preset.label}</p>
-                        <p class="text-xs text-muted-foreground">{preset.width}px wide</p>
-                      </div>
-                      <Badge variant={transformPreset === preset.key ? "default" : "outline"}>
-                        {preset.key}
-                      </Badge>
-                    </div>
-                    <div class="flex items-center gap-1">
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        class="min-w-0 flex-1"
-                        onclick={() => {
-                          transformPreset = preset.key;
-                          transformWidth = String(preset.width);
-                        }}
-                      >
-                        Preview
-                      </Button>
-                      <Button
-                        variant="outline"
-                        size="icon-sm"
-                        aria-label={`Copy ${preset.label} URL`}
-                        title="Copy URL"
-                        onclick={() =>
-                          copyTransformUrl(assetUrl(assetForTransforms, { preset: preset.key }))}
-                      >
-                        <Link2 class="size-3.5" />
-                      </Button>
-                      <Button
-                        variant="outline"
-                        size="icon-sm"
-                        aria-label={`Open ${preset.label} in new tab`}
-                        title="Open in new tab"
-                        onclick={() =>
-                          openUrl(assetUrl(assetForTransforms, { preset: preset.key }))}
-                      >
-                        <ExternalLink class="size-3.5" />
-                      </Button>
-                    </div>
-                  </div>
-                </div>
-              {/each}
-            </div>
-
-            <div class="space-y-3 rounded-lg border bg-background p-3">
-              <div class="flex flex-wrap items-end gap-3">
-                <div class="space-y-1">
-                  <label for="custom-width" class="text-xs font-medium text-muted-foreground">
-                    Custom width
-                  </label>
-                  <Input id="custom-width" class="w-28" bind:value={transformWidth} />
-                </div>
-                <div class="space-y-1">
-                  <label for="custom-format" class="text-xs font-medium text-muted-foreground">
-                    Output format
-                  </label>
-                  <select
-                    id="custom-format"
-                    bind:value={transformFormat}
-                    class="flex h-10 rounded-md border border-input bg-background px-3 py-2 text-sm"
-                  >
-                    <option value="original">Original format</option>
-                    <option value="jpeg">JPEG</option>
-                    <option value="png">PNG</option>
-                  </select>
-                </div>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onclick={() => copyTransformUrl(customTransformUrl)}
-                >
-                  Copy custom URL
-                </Button>
-                <Button variant="outline" size="sm" onclick={() => openUrl(customTransformUrl)}>
-                  Open custom
-                </Button>
-              </div>
-              <div class="overflow-hidden rounded-lg border bg-muted">
-                <img
-                  src={customTransformUrl}
-                  alt={`${assetForTransforms.original_name} custom transform`}
-                  class="mx-auto max-h-56 object-contain"
-                  loading="lazy"
+            {#if isImage(selectedAsset)}
+              <div class="space-y-2">
+                <label for="alt-text" class="text-sm font-medium">Alt text</label>
+                <Input
+                  id="alt-text"
+                  placeholder="Describe this image for accessibility"
+                  disabled={!canManage}
+                  bind:value={editAltText}
+                  class="flex-1"
                 />
               </div>
-              <p class="text-xs text-muted-foreground">
-                Presets and width-based variants use stable query URLs while the original upload
-                remains immutable.
-              </p>
+            {/if}
+
+            <div class="space-y-2">
+              <label for="folder-path" class="text-sm font-medium">Folder</label>
+              <select
+                id="folder-path"
+                aria-label="File folder"
+                class="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
+                bind:value={editFolderPath}
+                disabled={!canManage}
+              >
+                <option value="">Media</option>{#each allFolderPaths as path}<option value={path}>
+                    Media / {path.split("/").join(" / ")}
+                  </option>{/each}
+              </select>
+            </div>
+
+            <Button
+              variant="outline"
+              size="sm"
+              onclick={saveAssetMetadata}
+              disabled={savingAlt || !canManage}
+            >
+              {#if savingAlt}
+                <Loader2 class="mr-2 size-4 animate-spin" />
+                Saving...
+              {:else}
+                <Save class="mr-2 size-4" />
+                Save details
+              {/if}
+            </Button>
+          </div>
+
+          <!-- Metadata -->
+          <div class="space-y-2 text-sm">
+            <div class="flex justify-between">
+              <span class="text-muted-foreground">Type</span>
+              <span>{selectedAsset.content_type}</span>
+            </div>
+            <div class="flex justify-between">
+              <span class="text-muted-foreground">Size</span>
+              <span>{formatBytes(selectedAsset.size_bytes)}</span>
+            </div>
+            {#if selectedAsset.width && selectedAsset.height}
+              <div class="flex justify-between">
+                <span class="text-muted-foreground">Dimensions</span>
+                <span>{selectedAsset.width} × {selectedAsset.height}</span>
+              </div>
+            {/if}
+            <div class="flex justify-between">
+              <span class="text-muted-foreground">Uploaded</span>
+              <span>
+                {regionalFormatDate(selectedAsset.created_at)}
+              </span>
+            </div>
+            <div class="flex justify-between">
+              <span class="text-muted-foreground">ID</span>
+              <span class="font-mono text-xs">
+                {selectedAsset.id}
+              </span>
             </div>
           </div>
-        {/if}
 
-        <!-- Actions -->
-        <div class="flex gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            class="flex-1"
-            onclick={() => copyUrl(selectedAsset!)}
-          >
-            <Copy class="mr-2 size-4" />
-            Copy URL
-          </Button>
-          <a
-            href={assetUrl(selectedAsset)}
-            target="_blank"
-            rel="noopener noreferrer"
-            class="inline-flex flex-1 items-center justify-center rounded-md border border-input bg-background px-3 py-1 text-sm font-medium hover:bg-accent hover:text-accent-foreground"
-          >
-            <ExternalLink class="mr-2 size-4" />
-            Open
-          </a>
-          <Button
-            variant="outline"
-            size="sm"
-            class="text-destructive hover:text-destructive"
-            aria-label="Delete file"
-            disabled={!canManage}
-            onclick={() => (showDeleteDialog = true)}
-          >
-            <Trash2 class="size-4" />
-          </Button>
+          {#if assetSupportsTransforms(selectedAsset)}
+            {@const assetForTransforms = selectedAsset}
+            <div class="space-y-3 rounded-lg border bg-muted/20 p-3">
+              <div class="flex items-center gap-2 text-sm font-medium">
+                <Wand2 class="size-4 text-muted-foreground" />
+                Image transforms
+              </div>
+
+              <div class="grid gap-3 sm:grid-cols-2">
+                {#each ASSET_TRANSFORM_PRESETS as preset}
+                  <div class="min-w-0 overflow-hidden rounded-lg border bg-background">
+                    <div class="aspect-[4/3] bg-muted">
+                      <img
+                        src={assetUrl(assetForTransforms, { preset: preset.key })}
+                        alt={`${assetForTransforms.original_name} ${preset.label}`}
+                        class="size-full object-cover"
+                        loading="lazy"
+                      />
+                    </div>
+                    <div class="space-y-2 p-3">
+                      <div class="flex items-center justify-between">
+                        <div>
+                          <p class="text-sm font-medium">{preset.label}</p>
+                          <p class="text-xs text-muted-foreground">{preset.width}px wide</p>
+                        </div>
+                        <Badge variant={transformPreset === preset.key ? "default" : "outline"}>
+                          {preset.key}
+                        </Badge>
+                      </div>
+                      <div class="flex items-center gap-1">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          class="min-w-0 flex-1"
+                          onclick={() => {
+                            transformPreset = preset.key;
+                            transformWidth = String(preset.width);
+                          }}
+                        >
+                          Preview
+                        </Button>
+                        <Button
+                          variant="outline"
+                          size="icon-sm"
+                          aria-label={`Copy ${preset.label} URL`}
+                          title="Copy URL"
+                          onclick={() =>
+                            copyTransformUrl(assetUrl(assetForTransforms, { preset: preset.key }))}
+                        >
+                          <Link2 class="size-3.5" />
+                        </Button>
+                        <Button
+                          variant="outline"
+                          size="icon-sm"
+                          aria-label={`Open ${preset.label} in new tab`}
+                          title="Open in new tab"
+                          onclick={() =>
+                            openUrl(assetUrl(assetForTransforms, { preset: preset.key }))}
+                        >
+                          <ExternalLink class="size-3.5" />
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
+                {/each}
+              </div>
+
+              <div class="space-y-3 rounded-lg border bg-background p-3">
+                <div class="flex flex-wrap items-end gap-3">
+                  <div class="space-y-1">
+                    <label for="custom-width" class="text-xs font-medium text-muted-foreground">
+                      Custom width
+                    </label>
+                    <Input id="custom-width" class="w-28" bind:value={transformWidth} />
+                  </div>
+                  <div class="space-y-1">
+                    <label for="custom-format" class="text-xs font-medium text-muted-foreground">
+                      Output format
+                    </label>
+                    <select
+                      id="custom-format"
+                      bind:value={transformFormat}
+                      class="flex h-10 rounded-md border border-input bg-background px-3 py-2 text-sm"
+                    >
+                      <option value="original">Original format</option>
+                      <option value="jpeg">JPEG</option>
+                      <option value="png">PNG</option>
+                    </select>
+                  </div>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onclick={() => copyTransformUrl(customTransformUrl)}
+                  >
+                    Copy custom URL
+                  </Button>
+                  <Button variant="outline" size="sm" onclick={() => openUrl(customTransformUrl)}>
+                    Open custom
+                  </Button>
+                </div>
+                <div class="overflow-hidden rounded-lg border bg-muted">
+                  <img
+                    src={customTransformUrl}
+                    alt={`${assetForTransforms.original_name} custom transform`}
+                    class="mx-auto max-h-56 object-contain"
+                    loading="lazy"
+                  />
+                </div>
+                <p class="text-xs text-muted-foreground">
+                  Presets and width-based variants use stable query URLs while the original upload
+                  remains immutable.
+                </p>
+              </div>
+            </div>
+          {/if}
+
+          <!-- Actions -->
+          <div class="flex gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              class="flex-1"
+              onclick={() => copyUrl(selectedAsset!)}
+            >
+              <Copy class="mr-2 size-4" />
+              Copy URL
+            </Button>
+            <a
+              href={assetUrl(selectedAsset)}
+              target="_blank"
+              rel="noopener noreferrer"
+              class="inline-flex flex-1 items-center justify-center rounded-md border border-input bg-background px-3 py-1 text-sm font-medium hover:bg-accent hover:text-accent-foreground"
+            >
+              <ExternalLink class="mr-2 size-4" />
+              Open
+            </a>
+            <Button
+              variant="outline"
+              size="sm"
+              class="text-destructive hover:text-destructive"
+              aria-label="Delete file"
+              disabled={!canManage}
+              onclick={() => (showDeleteDialog = true)}
+            >
+              <Trash2 class="size-4" />
+            </Button>
+          </div>
         </div>
-      </div>
-    {/if}
+      {/if}
+    </Sheet.Body>
   </Sheet.Content>
 </Sheet.Root>
 
@@ -1330,50 +1332,52 @@
       <Dialog.Title>Upload files</Dialog.Title>
     </Dialog.Header>
 
-    <div class="space-y-4">
-      <div class="rounded-lg border bg-muted/20 p-3">
-        <p class="text-sm font-medium">
-          {pendingFiles.length} file{pendingFiles.length === 1 ? "" : "s"} ready to upload
-        </p>
-      </div>
-
-      <div class="space-y-2">
-        <label for="upload-folder-path" class="text-sm font-medium">Target folder</label>
-        <select
-          id="upload-folder-path"
-          class="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
-          bind:value={uploadFolderPath}
-          disabled={uploading}
-        >
-          <option value="">Media</option>{#each allFolderPaths as path}<option value={path}>
-              Media / {path.split("/").join(" / ")}
-            </option>{/each}
-        </select>
-      </div>
-
-      {#if pendingFiles.length === 1}
-        <div class="space-y-2">
-          <label for="upload-name-override" class="text-sm font-medium">File name</label>
-          <Input id="upload-name-override" bind:value={uploadNameOverride} />
+    <Dialog.Body>
+      <div class="space-y-4">
+        <div class="rounded-lg border bg-muted/20 p-3">
+          <p class="text-sm font-medium">
+            {pendingFiles.length} file{pendingFiles.length === 1 ? "" : "s"} ready to upload
+          </p>
         </div>
-      {/if}
 
-      {#if pendingFiles.length > 0}
         <div class="space-y-2">
-          <p class="text-sm font-medium">Upload queue</p>
-          <div class="max-h-48 space-y-2 overflow-y-auto rounded-lg border p-3">
-            {#each pendingFiles as file}
-              <div class="flex items-center justify-between gap-3 text-sm">
-                <span class="truncate">{file.name}</span>
-                <span class="shrink-0 text-xs text-muted-foreground">
-                  {formatBytes(file.size)}
-                </span>
-              </div>
-            {/each}
+          <label for="upload-folder-path" class="text-sm font-medium">Target folder</label>
+          <select
+            id="upload-folder-path"
+            class="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
+            bind:value={uploadFolderPath}
+            disabled={uploading}
+          >
+            <option value="">Media</option>{#each allFolderPaths as path}<option value={path}>
+                Media / {path.split("/").join(" / ")}
+              </option>{/each}
+          </select>
+        </div>
+
+        {#if pendingFiles.length === 1}
+          <div class="space-y-2">
+            <label for="upload-name-override" class="text-sm font-medium">File name</label>
+            <Input id="upload-name-override" bind:value={uploadNameOverride} />
           </div>
-        </div>
-      {/if}
-    </div>
+        {/if}
+
+        {#if pendingFiles.length > 0}
+          <div class="space-y-2">
+            <p class="text-sm font-medium">Upload queue</p>
+            <div class="space-y-2 rounded-lg border p-3">
+              {#each pendingFiles as file}
+                <div class="flex items-center justify-between gap-3 text-sm">
+                  <span class="truncate">{file.name}</span>
+                  <span class="shrink-0 text-xs text-muted-foreground">
+                    {formatBytes(file.size)}
+                  </span>
+                </div>
+              {/each}
+            </div>
+          </div>
+        {/if}
+      </div>
+    </Dialog.Body>
 
     <Dialog.Footer>
       <Button
@@ -1406,10 +1410,12 @@
   <AlertDialog.Content>
     <AlertDialog.Header>
       <AlertDialog.Title>Delete asset</AlertDialog.Title>
-      <AlertDialog.Description>
-        Are you sure you want to delete "{selectedAsset?.original_name}"? This cannot be undone.
-      </AlertDialog.Description>
     </AlertDialog.Header>
+    <AlertDialog.Body>
+      <AlertDialog.Description>
+          Are you sure you want to delete "{selectedAsset?.original_name}"? This cannot be undone.
+        </AlertDialog.Description>
+    </AlertDialog.Body>
     <AlertDialog.Footer>
       <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
       <AlertDialog.Action variant="destructive" onclick={handleDelete} disabled={deleting}>
@@ -1431,38 +1437,39 @@
       </Dialog.Description>
     </Dialog.Header>
     <form
-      class="flex flex-col gap-4"
       onsubmit={(e) => {
         e.preventDefault();
         void saveFolder();
       }}
     >
-      <div class="flex flex-col gap-2">
-        <label for="new-media-folder" class="text-sm font-medium">Folder name</label><Input
-          id="new-media-folder"
-          bind:value={newFolderPath}
-          required
-          maxlength={255}
-          placeholder="Folder name"
-          disabled={folderBusy}
-        />
-      </div>
-      {#if editingFolder}<div class="flex flex-col gap-2">
-          <label for="folder-parent" class="text-sm font-medium">Location</label><select
-            id="folder-parent"
-            class="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
-            bind:value={folderParent}
+      <Dialog.Body>
+        <div class="flex flex-col gap-2">
+          <label for="new-media-folder" class="text-sm font-medium">Folder name</label><Input
+            id="new-media-folder"
+            bind:value={newFolderPath}
+            required
+            maxlength={255}
+            placeholder="Folder name"
             disabled={folderBusy}
-          >
-            <option value="">
-              Media
-            </option>{#each allFolderPaths.filter((path) => path !== editingFolder?.path && !path.startsWith((editingFolder?.path ?? "") + "/")) as path}<option
-                value={path}
-              >
-                Media / {path.split("/").join(" / ")}
-              </option>{/each}
-          </select>
-        </div>{/if}
+          />
+        </div>
+        {#if editingFolder}<div class="flex flex-col gap-2">
+            <label for="folder-parent" class="text-sm font-medium">Location</label><select
+              id="folder-parent"
+              class="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
+              bind:value={folderParent}
+              disabled={folderBusy}
+            >
+              <option value="">
+                Media
+              </option>{#each allFolderPaths.filter((path) => path !== editingFolder?.path && !path.startsWith((editingFolder?.path ?? "") + "/")) as path}<option
+                  value={path}
+                >
+                  Media / {path.split("/").join(" / ")}
+                </option>{/each}
+            </select>
+          </div>{/if}
+      </Dialog.Body>
       <Dialog.Footer>
         <Button
           type="button"
@@ -1488,18 +1495,20 @@
         File URLs and content references stay the same.
       </Dialog.Description>
     </Dialog.Header>
-    <div class="flex flex-col gap-2">
-      <label for="move-destination" class="text-sm font-medium">Destination folder</label><select
-        id="move-destination"
-        class="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
-        bind:value={moveTarget}
-        disabled={bulkMoving}
-      >
-        <option value="">Media</option>{#each allFolderPaths as path}<option value={path}>
-            Media / {path.split("/").join(" / ")}
-          </option>{/each}
-      </select>
-    </div>
+    <Dialog.Body>
+      <div class="flex flex-col gap-2">
+        <label for="move-destination" class="text-sm font-medium">Destination folder</label><select
+          id="move-destination"
+          class="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
+          bind:value={moveTarget}
+          disabled={bulkMoving}
+        >
+          <option value="">Media</option>{#each allFolderPaths as path}<option value={path}>
+              Media / {path.split("/").join(" / ")}
+            </option>{/each}
+        </select>
+      </div>
+    </Dialog.Body>
     <Dialog.Footer>
       <Button variant="outline" onclick={() => (showMoveDialog = false)} disabled={bulkMoving}>
         Cancel
@@ -1513,12 +1522,16 @@
 <AlertDialog.Root bind:open={showFolderDelete}>
   <AlertDialog.Content>
     <AlertDialog.Header>
-      <AlertDialog.Title>Delete folder</AlertDialog.Title><AlertDialog.Description>
-        {#if deleteFolderTarget && (folderFileCount(deleteFolderTarget) > 0 || folders.some( (folder) => folder.path.startsWith(deleteFolderTarget!.path + "/") ))}This
-          folder still contains files or subfolders. Move or delete its contents first.{:else}Delete
-          “{deleteFolderTarget ? folderName(deleteFolderTarget) : ""}”?{/if}
-      </AlertDialog.Description>
-    </AlertDialog.Header><AlertDialog.Footer>
+      <AlertDialog.Title>Delete folder</AlertDialog.Title>
+    </AlertDialog.Header>
+    <AlertDialog.Body>
+      <AlertDialog.Description>
+          {#if deleteFolderTarget && (folderFileCount(deleteFolderTarget) > 0 || folders.some( (folder) => folder.path.startsWith(deleteFolderTarget!.path + "/") ))}This
+            folder still contains files or subfolders. Move or delete its contents first.{:else}Delete
+            “{deleteFolderTarget ? folderName(deleteFolderTarget) : ""}”?{/if}
+        </AlertDialog.Description>
+    </AlertDialog.Body>
+    <AlertDialog.Footer>
       <AlertDialog.Cancel disabled={folderBusy}>Cancel</AlertDialog.Cancel><Button
         variant="destructive"
         onclick={removeFolder}
@@ -1536,11 +1549,15 @@
 <AlertDialog.Root bind:open={showBulkDeleteDialog}>
   <AlertDialog.Content>
     <AlertDialog.Header>
-      <AlertDialog.Title>Delete selected files</AlertDialog.Title><AlertDialog.Description>
-        Delete {selectedIds.size} selected file{selectedIds.size === 1 ? "" : "s"}? This cannot be
-        undone.
-      </AlertDialog.Description>
-    </AlertDialog.Header><AlertDialog.Footer>
+      <AlertDialog.Title>Delete selected files</AlertDialog.Title>
+    </AlertDialog.Header>
+    <AlertDialog.Body>
+      <AlertDialog.Description>
+          Delete {selectedIds.size} selected file{selectedIds.size === 1 ? "" : "s"}? This cannot be
+          undone.
+        </AlertDialog.Description>
+    </AlertDialog.Body>
+    <AlertDialog.Footer>
       <AlertDialog.Cancel>Cancel</AlertDialog.Cancel><AlertDialog.Action
         variant="destructive"
         onclick={() => {

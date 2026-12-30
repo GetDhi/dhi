@@ -102,10 +102,12 @@
   <AlertDialog.Content>
     <AlertDialog.Header>
       <AlertDialog.Title>Delete entry</AlertDialog.Title>
-      <AlertDialog.Description>
-        This action cannot be undone. The entry will be permanently deleted.
-      </AlertDialog.Description>
     </AlertDialog.Header>
+    <AlertDialog.Body>
+      <AlertDialog.Description>
+          This action cannot be undone. The entry will be permanently deleted.
+        </AlertDialog.Description>
+    </AlertDialog.Body>
     <AlertDialog.Footer>
       <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
       <AlertDialog.Action variant="destructive" onclick={() => ondelete?.()} disabled={deleting}>
@@ -142,72 +144,74 @@
       <Dialog.Title>Create translation</Dialog.Title>
       <Dialog.Description>Create a new translation for this entry</Dialog.Description>
     </Dialog.Header>
-    <div class="space-y-4">
-      <div class="space-y-2">
-        <label for="translate-locale" class="text-sm font-medium"> Target language </label>
-        <Select.Root
-          type="single"
-          value={translateTargetLocale}
-          onValueChange={(value) => {
-            if (value) {
-              ontranslatetargetlocalechange?.(value);
-            }
-          }}
-        >
-          <Select.Trigger class="w-full">
-            {translateTargetLocale
-              ? (getLocaleLabel?.(translateTargetLocale) ?? translateTargetLocale)
-              : "Select language"}
-          </Select.Trigger>
-          <Select.Content>
-            {#each missingLocales as locale}
-              <Select.Item value={locale.code}>
-                {locale.label}
-                <span class="ml-1 text-muted-foreground">({locale.code})</span>
-              </Select.Item>
-            {/each}
-          </Select.Content>
-        </Select.Root>
+    <Dialog.Body>
+      <div class="space-y-4">
+        <div class="space-y-2">
+          <label for="translate-locale" class="text-sm font-medium"> Target language </label>
+          <Select.Root
+            type="single"
+            value={translateTargetLocale}
+            onValueChange={(value) => {
+              if (value) {
+                ontranslatetargetlocalechange?.(value);
+              }
+            }}
+          >
+            <Select.Trigger class="w-full">
+              {translateTargetLocale
+                ? (getLocaleLabel?.(translateTargetLocale) ?? translateTargetLocale)
+                : "Select language"}
+            </Select.Trigger>
+            <Select.Content>
+              {#each missingLocales as locale}
+                <Select.Item value={locale.code}>
+                  {locale.label}
+                  <span class="ml-1 text-muted-foreground">({locale.code})</span>
+                </Select.Item>
+              {/each}
+            </Select.Content>
+          </Select.Root>
+        </div>
+
+        <label class="flex items-center justify-between">
+          <div>
+            <p class="text-sm font-medium">Copy source content</p>
+            <p class="text-xs text-muted-foreground">
+              Pre-fill the translation with the current entry's content
+            </p>
+          </div>
+          <Switch
+            checked={translateCopySource}
+            onCheckedChange={(value) => ontranslatecopysourcechange?.(Boolean(value))}
+          />
+        </label>
+
+        {#if translateTargetLocale && rtlLocales?.has(translateTargetLocale)}
+          <div
+            class="rounded-lg border border-orange-200 bg-orange-50 p-3 dark:border-orange-900 dark:bg-orange-950/30"
+          >
+            <p class="text-xs text-orange-700 dark:text-orange-300">
+              <Languages class="mb-0.5 mr-1 inline size-3" />
+              {getLocaleLabel?.(translateTargetLocale) ?? translateTargetLocale} uses right-to-left (RTL)
+              text direction. The editor will adapt accordingly.
+            </p>
+          </div>
+        {/if}
+
+        {#if currentLocaleDocumentCompatibilitySummary}
+          <div class="rounded-lg border border-amber-300/60 bg-amber-50 p-3 text-xs text-amber-950">
+            <p class="font-medium">{documentCompatibilitySurfaceTitle("localization")}</p>
+            <p class="mt-1 leading-5 text-amber-900/90">
+              {currentLocaleDocumentCompatibilitySummary}
+            </p>
+            <p class="mt-2 leading-5 text-amber-900/80">
+              Any extension nodes that are not fully localizable yet will be carried into the new
+              translation unchanged until that node type has native localization support.
+            </p>
+          </div>
+        {/if}
       </div>
-
-      <label class="flex items-center justify-between">
-        <div>
-          <p class="text-sm font-medium">Copy source content</p>
-          <p class="text-xs text-muted-foreground">
-            Pre-fill the translation with the current entry's content
-          </p>
-        </div>
-        <Switch
-          checked={translateCopySource}
-          onCheckedChange={(value) => ontranslatecopysourcechange?.(Boolean(value))}
-        />
-      </label>
-
-      {#if translateTargetLocale && rtlLocales?.has(translateTargetLocale)}
-        <div
-          class="rounded-lg border border-orange-200 bg-orange-50 p-3 dark:border-orange-900 dark:bg-orange-950/30"
-        >
-          <p class="text-xs text-orange-700 dark:text-orange-300">
-            <Languages class="mb-0.5 mr-1 inline size-3" />
-            {getLocaleLabel?.(translateTargetLocale) ?? translateTargetLocale} uses right-to-left (RTL)
-            text direction. The editor will adapt accordingly.
-          </p>
-        </div>
-      {/if}
-
-      {#if currentLocaleDocumentCompatibilitySummary}
-        <div class="rounded-lg border border-amber-300/60 bg-amber-50 p-3 text-xs text-amber-950">
-          <p class="font-medium">{documentCompatibilitySurfaceTitle("localization")}</p>
-          <p class="mt-1 leading-5 text-amber-900/90">
-            {currentLocaleDocumentCompatibilitySummary}
-          </p>
-          <p class="mt-2 leading-5 text-amber-900/80">
-            Any extension nodes that are not fully localizable yet will be carried into the new
-            translation unchanged until that node type has native localization support.
-          </p>
-        </div>
-      {/if}
-    </div>
+    </Dialog.Body>
     <Dialog.Footer>
       <Button variant="outline" onclick={() => onshowtranslatedialogchange?.(false)}>Cancel</Button>
       <Button
@@ -235,92 +239,94 @@
         on localized fields.
       </Dialog.Description>
     </Dialog.Header>
-    <div class="space-y-4">
-      <div class="rounded-lg border bg-muted/30 p-3 text-sm">
-        <div class="flex flex-wrap items-center gap-2">
-          <span class="font-medium">Current draft</span>
-          <Badge variant="default">{getLocaleLabel?.(currentLocale) ?? currentLocale}</Badge>
-          <Badge variant="outline">{localizedFieldsCount} localized fields</Badge>
+    <Dialog.Body>
+      <div class="space-y-4">
+        <div class="rounded-lg border bg-muted/30 p-3 text-sm">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="font-medium">Current draft</span>
+            <Badge variant="default">{getLocaleLabel?.(currentLocale) ?? currentLocale}</Badge>
+            <Badge variant="outline">{localizedFieldsCount} localized fields</Badge>
+          </div>
+          {#if currentLocaleCompareCompatibilitySummary}
+            <p class="mt-2 text-xs leading-5 text-amber-800">
+              {documentCompatibilitySurfaceTitle("localization")}: {currentLocaleCompareCompatibilitySummary}
+            </p>
+          {/if}
         </div>
-        {#if currentLocaleCompareCompatibilitySummary}
-          <p class="mt-2 text-xs leading-5 text-amber-800">
-            {documentCompatibilitySurfaceTitle("localization")}: {currentLocaleCompareCompatibilitySummary}
-          </p>
-        {/if}
-      </div>
 
-      <div class="space-y-2">
-        <span class="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-          Compare against
-        </span>
-        <div>
-          <Select.Root
-            type="single"
-            value={sideBySideLocale}
-            onValueChange={(value) => {
-              if (value) {
-                onsidebysidelocalechange?.(value);
-              }
-            }}
-          >
-            <Select.Trigger aria-label="Compare locale" class="w-full">
-              {sideBySideLocale
-                ? (getLocaleLabel?.(sideBySideLocale) ?? sideBySideLocale)
-                : "Select locale"}
-            </Select.Trigger>
-            <Select.Content>
-              {#each compareableTranslations as translation}
-                <Select.Item value={translation.locale}>
-                  {getLocaleLabel?.(translation.locale) ?? translation.locale}
-                  <span class="ml-1 text-muted-foreground">({translation.locale})</span>
-                </Select.Item>
-              {/each}
-            </Select.Content>
-          </Select.Root>
-        </div>
-      </div>
-
-      {#if !localizationActive}
-        <p class="py-8 text-center text-sm text-muted-foreground">
-          Localization is not active for this collection right now. Re-enable it at the space and
-          collection levels to compare translations here.
-        </p>
-      {:else if localizedFieldsCount === 0}
-        <p class="py-8 text-center text-sm text-muted-foreground">
-          No localizable fields defined. Mark fields as "Localizable" in the schema builder.
-        </p>
-      {:else if compareableTranslations.length === 0}
-        <p class="py-8 text-center text-sm text-muted-foreground">
-          There are no other translations available yet for comparison.
-        </p>
-      {:else}
         <div class="space-y-2">
-          {#each compareableTranslations as translation}
-            <button
-              type="button"
-              class={`flex w-full items-center justify-between rounded-lg border px-3 py-2 text-left transition-colors hover:bg-muted/30 ${sideBySideLocale === translation.locale ? "border-primary bg-primary/5" : ""}`}
-              onclick={() => {
-                onsidebysidelocalechange?.(translation.locale);
+          <span class="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+            Compare against
+          </span>
+          <div>
+            <Select.Root
+              type="single"
+              value={sideBySideLocale}
+              onValueChange={(value) => {
+                if (value) {
+                  onsidebysidelocalechange?.(value);
+                }
               }}
             >
-              <span class="flex items-center gap-2">
-                <span class="font-medium">
-                  {getLocaleLabel?.(translation.locale) ?? translation.locale}
-                </span>
-                <code class="text-[10px] text-muted-foreground">{translation.locale}</code>
-              </span>
-              <Badge
-                variant={translation.status === "published" || translation.status === "scheduled"
-                  ? "default"
-                  : "secondary"}
-              >
-                {translationStatusLabel?.(translation.status) ?? translation.status}
-              </Badge>
-            </button>
-          {/each}
+              <Select.Trigger aria-label="Compare locale" class="w-full">
+                {sideBySideLocale
+                  ? (getLocaleLabel?.(sideBySideLocale) ?? sideBySideLocale)
+                  : "Select locale"}
+              </Select.Trigger>
+              <Select.Content>
+                {#each compareableTranslations as translation}
+                  <Select.Item value={translation.locale}>
+                    {getLocaleLabel?.(translation.locale) ?? translation.locale}
+                    <span class="ml-1 text-muted-foreground">({translation.locale})</span>
+                  </Select.Item>
+                {/each}
+              </Select.Content>
+            </Select.Root>
+          </div>
         </div>
-      {/if}
-    </div>
+
+        {#if !localizationActive}
+          <p class="py-8 text-center text-sm text-muted-foreground">
+            Localization is not active for this collection right now. Re-enable it at the space and
+            collection levels to compare translations here.
+          </p>
+        {:else if localizedFieldsCount === 0}
+          <p class="py-8 text-center text-sm text-muted-foreground">
+            No localizable fields defined. Mark fields as "Localizable" in the schema builder.
+          </p>
+        {:else if compareableTranslations.length === 0}
+          <p class="py-8 text-center text-sm text-muted-foreground">
+            There are no other translations available yet for comparison.
+          </p>
+        {:else}
+          <div class="space-y-2">
+            {#each compareableTranslations as translation}
+              <button
+                type="button"
+                class={`flex w-full items-center justify-between rounded-lg border px-3 py-2 text-left transition-colors hover:bg-muted/30 ${sideBySideLocale === translation.locale ? "border-primary bg-primary/5" : ""}`}
+                onclick={() => {
+                  onsidebysidelocalechange?.(translation.locale);
+                }}
+              >
+                <span class="flex items-center gap-2">
+                  <span class="font-medium">
+                    {getLocaleLabel?.(translation.locale) ?? translation.locale}
+                  </span>
+                  <code class="text-[10px] text-muted-foreground">{translation.locale}</code>
+                </span>
+                <Badge
+                  variant={translation.status === "published" || translation.status === "scheduled"
+                    ? "default"
+                    : "secondary"}
+                >
+                  {translationStatusLabel?.(translation.status) ?? translation.status}
+                </Badge>
+              </button>
+            {/each}
+          </div>
+        {/if}
+      </div>
+    </Dialog.Body>
     <Dialog.Footer>
       <Button variant="outline" onclick={() => onshowsidebysidechange?.(false)}>Close</Button>
       {#if sideBySideLocale}

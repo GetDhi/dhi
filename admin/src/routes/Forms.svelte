@@ -1094,7 +1094,7 @@ ${options}
     if (!open) editingForm = null;
   }}
 >
-  <Dialog.Content class="sm:max-w-lg max-h-[85vh] overflow-y-auto">
+  <Dialog.Content class="sm:max-w-lg">
     {#if editingForm}
       <Dialog.Header>
         <Dialog.Title>Configure {editingForm.collectionLabel}</Dialog.Title>
@@ -1104,126 +1104,128 @@ ${options}
           e.preventDefault();
           void saveFormConfig();
         }}
-        class="space-y-5"
+
       >
         <!-- Enable/Disable -->
-        <div class="flex items-center justify-between">
-          <div>
-            <label for="form-enabled" class="text-sm font-medium">Accept submissions</label>
-          </div>
-          <Switch.Root id="form-enabled" bind:checked={editingForm.enabled} />
-        </div>
-
-        <Separator />
-
-        <!-- Success message -->
-        <div class="space-y-2">
-          <label for="success-msg" class="text-sm font-medium">Success message</label>
-          <Input
-            id="success-msg"
-            placeholder="Thank you for your submission!"
-            bind:value={editingForm.successMessage}
-          />
-        </div>
-
-        <!-- Redirect URL -->
-        <div class="space-y-2">
-          <label for="redirect-url" class="text-sm font-medium">Redirect URL (optional)</label>
-          <Input
-            id="redirect-url"
-            placeholder="https://example.com/thank-you"
-            bind:value={editingForm.redirectUrl}
-          />
-          <p class="text-xs text-muted-foreground">
-            Redirect users after successful submission. Leave blank to show the success message.
-          </p>
-        </div>
-
-        <Separator />
-
-        <!-- Email notifications -->
-        <div class="space-y-3">
+        <Dialog.Body>
           <div class="flex items-center justify-between">
             <div>
-              <label for="form-notify" class="text-sm font-medium">Email notifications</label>
+              <label for="form-enabled" class="text-sm font-medium">Accept submissions</label>
             </div>
-            <Switch.Root id="form-notify" bind:checked={editingForm.emailNotifications} />
+            <Switch.Root id="form-enabled" bind:checked={editingForm.enabled} />
           </div>
-          {#if editingForm.emailNotifications}
-            <div class="space-y-2">
-              <label for="notify-emails" class="text-sm font-medium">Notification emails</label>
-              <Input
-                id="notify-emails"
-                placeholder="admin@example.com, team@example.com"
-                bind:value={editingForm.notifyEmails}
-              />
-              <p class="text-xs text-muted-foreground">Comma-separated list of email addresses</p>
-            </div>
-          {/if}
-        </div>
 
-        <Separator />
+          <Separator />
 
-        <!-- CAPTCHA -->
-        <div class="space-y-3">
-          <div class="flex items-center justify-between">
-            <div>
-              <label for="form-captcha" class="text-sm font-medium">CAPTCHA protection</label>
-            </div>
-            <Switch.Root id="form-captcha" bind:checked={editingForm.captchaEnabled} />
+          <!-- Success message -->
+          <div class="space-y-2">
+            <label for="success-msg" class="text-sm font-medium">Success message</label>
+            <Input
+              id="success-msg"
+              placeholder="Thank you for your submission!"
+              bind:value={editingForm.successMessage}
+            />
           </div>
-          {#if editingForm.captchaEnabled}
-            <div class="space-y-3">
-              <div class="space-y-2">
-                <span class="text-sm font-medium">Provider</span>
-                <Select.Root
-                  type="single"
-                  value={editingForm.captchaProvider}
-                  onValueChange={(v) => {
-                    if (v && editingForm) editingForm.captchaProvider = v;
-                  }}
-                >
-                  <Select.Trigger aria-label="CAPTCHA provider">
-                    {editingForm.captchaProvider === "recaptcha"
-                      ? "Google reCAPTCHA v2"
-                      : editingForm.captchaProvider === "turnstile"
-                        ? "Cloudflare Turnstile"
-                        : "hCaptcha"}
-                  </Select.Trigger>
-                  <Select.Content>
-                    <Select.Item value="recaptcha">Google reCAPTCHA v2</Select.Item>
-                    <Select.Item value="turnstile">Cloudflare Turnstile</Select.Item>
-                    <Select.Item value="hcaptcha">hCaptcha</Select.Item>
-                  </Select.Content>
-                </Select.Root>
-              </div>
-              <div class="space-y-2">
-                <label for="captcha-site" class="text-sm font-medium">Site Key</label>
-                <Input
-                  id="captcha-site"
-                  placeholder="Enter site key"
-                  bind:value={editingForm.captchaSiteKey}
-                />
-              </div>
-              <div class="space-y-2">
-                <label for="captcha-secret" class="text-sm font-medium">Secret Key</label>
-                <Input
-                  id="captcha-secret"
-                  type="password"
-                  placeholder="Enter secret key"
-                  bind:value={editingForm.captchaSecretKey}
-                />
-                {#if editingForm.captchaSecretSet && !editingForm.captchaSecretKey}
-                  <p class="text-xs text-muted-foreground">
-                    A secret key is already saved. Leave this blank to keep it.
-                  </p>
-                {/if}
-              </div>
-            </div>
-          {/if}
-        </div>
 
-        {#if formSaveError}<p role="alert" class="text-sm text-destructive">{formSaveError}</p>{/if}
+          <!-- Redirect URL -->
+          <div class="space-y-2">
+            <label for="redirect-url" class="text-sm font-medium">Redirect URL (optional)</label>
+            <Input
+              id="redirect-url"
+              placeholder="https://example.com/thank-you"
+              bind:value={editingForm.redirectUrl}
+            />
+            <p class="text-xs text-muted-foreground">
+              Redirect users after successful submission. Leave blank to show the success message.
+            </p>
+          </div>
+
+          <Separator />
+
+          <!-- Email notifications -->
+          <div class="space-y-3">
+            <div class="flex items-center justify-between">
+              <div>
+                <label for="form-notify" class="text-sm font-medium">Email notifications</label>
+              </div>
+              <Switch.Root id="form-notify" bind:checked={editingForm.emailNotifications} />
+            </div>
+            {#if editingForm.emailNotifications}
+              <div class="space-y-2">
+                <label for="notify-emails" class="text-sm font-medium">Notification emails</label>
+                <Input
+                  id="notify-emails"
+                  placeholder="admin@example.com, team@example.com"
+                  bind:value={editingForm.notifyEmails}
+                />
+                <p class="text-xs text-muted-foreground">Comma-separated list of email addresses</p>
+              </div>
+            {/if}
+          </div>
+
+          <Separator />
+
+          <!-- CAPTCHA -->
+          <div class="space-y-3">
+            <div class="flex items-center justify-between">
+              <div>
+                <label for="form-captcha" class="text-sm font-medium">CAPTCHA protection</label>
+              </div>
+              <Switch.Root id="form-captcha" bind:checked={editingForm.captchaEnabled} />
+            </div>
+            {#if editingForm.captchaEnabled}
+              <div class="space-y-3">
+                <div class="space-y-2">
+                  <span class="text-sm font-medium">Provider</span>
+                  <Select.Root
+                    type="single"
+                    value={editingForm.captchaProvider}
+                    onValueChange={(v) => {
+                      if (v && editingForm) editingForm.captchaProvider = v;
+                    }}
+                  >
+                    <Select.Trigger aria-label="CAPTCHA provider">
+                      {editingForm.captchaProvider === "recaptcha"
+                        ? "Google reCAPTCHA v2"
+                        : editingForm.captchaProvider === "turnstile"
+                          ? "Cloudflare Turnstile"
+                          : "hCaptcha"}
+                    </Select.Trigger>
+                    <Select.Content>
+                      <Select.Item value="recaptcha">Google reCAPTCHA v2</Select.Item>
+                      <Select.Item value="turnstile">Cloudflare Turnstile</Select.Item>
+                      <Select.Item value="hcaptcha">hCaptcha</Select.Item>
+                    </Select.Content>
+                  </Select.Root>
+                </div>
+                <div class="space-y-2">
+                  <label for="captcha-site" class="text-sm font-medium">Site Key</label>
+                  <Input
+                    id="captcha-site"
+                    placeholder="Enter site key"
+                    bind:value={editingForm.captchaSiteKey}
+                  />
+                </div>
+                <div class="space-y-2">
+                  <label for="captcha-secret" class="text-sm font-medium">Secret Key</label>
+                  <Input
+                    id="captcha-secret"
+                    type="password"
+                    placeholder="Enter secret key"
+                    bind:value={editingForm.captchaSecretKey}
+                  />
+                  {#if editingForm.captchaSecretSet && !editingForm.captchaSecretKey}
+                    <p class="text-xs text-muted-foreground">
+                      A secret key is already saved. Leave this blank to keep it.
+                    </p>
+                  {/if}
+                </div>
+              </div>
+            {/if}
+          </div>
+
+          {#if formSaveError}<p role="alert" class="text-sm text-destructive">{formSaveError}</p>{/if}
+        </Dialog.Body>
         <Dialog.Footer>
           <Button
             disabled={savingForm}
@@ -1259,26 +1261,28 @@ ${options}
         e.preventDefault();
         void createForm();
       }}
-      class="space-y-4"
+
     >
-      <div class="space-y-2">
-        <label for="form-label" class="text-sm font-medium">Form name</label>
-        <Input id="form-label" placeholder="e.g. Contact Form" bind:value={newFormLabel} required />
-      </div>
-      <div class="space-y-2">
-        <label for="form-collection" class="text-sm font-medium">Collection (API name)</label>
-        <Input
-          id="form-collection"
-          placeholder="e.g. contact_submissions"
-          bind:value={newFormCollection}
-          class="font-mono"
-          required
-        />
-        <p class="text-xs text-muted-foreground">
-          Use an existing collection name or create a new one. Existing fields are kept.
-        </p>
-      </div>
-      {#if createError}<p role="alert" class="text-sm text-destructive">{createError}</p>{/if}
+      <Dialog.Body>
+        <div class="space-y-2">
+          <label for="form-label" class="text-sm font-medium">Form name</label>
+          <Input id="form-label" placeholder="e.g. Contact Form" bind:value={newFormLabel} required />
+        </div>
+        <div class="space-y-2">
+          <label for="form-collection" class="text-sm font-medium">Collection (API name)</label>
+          <Input
+            id="form-collection"
+            placeholder="e.g. contact_submissions"
+            bind:value={newFormCollection}
+            class="font-mono"
+            required
+          />
+          <p class="text-xs text-muted-foreground">
+            Use an existing collection name or create a new one. Existing fields are kept.
+          </p>
+        </div>
+        {#if createError}<p role="alert" class="text-sm text-destructive">{createError}</p>{/if}
+      </Dialog.Body>
       <Dialog.Footer>
         <Button
           disabled={creating}
@@ -1306,7 +1310,7 @@ ${options}
     if (!open) selectedSubmission = null;
   }}
 >
-  <Dialog.Content class="sm:max-w-lg max-h-[85dvh] overflow-y-auto">
+  <Dialog.Content class="sm:max-w-lg">
     {#if selectedSubmission}
       <Dialog.Header>
         <Dialog.Title>Submission Detail</Dialog.Title>
@@ -1315,158 +1319,162 @@ ${options}
         </Dialog.Description>
       </Dialog.Header>
 
-      <div class="space-y-4">
-        <div class="flex items-center gap-2">
-          <Badge variant={statusColor(selectedSubmission.status)}>
-            {selectedSubmission.status}
-          </Badge>
-          <span class="text-xs text-muted-foreground">IP: {selectedSubmission.ip}</span>
-        </div>
+      <Dialog.Body>
+        <div class="space-y-4">
+          <div class="flex items-center gap-2">
+            <Badge variant={statusColor(selectedSubmission.status)}>
+              {selectedSubmission.status}
+            </Badge>
+            <span class="text-xs text-muted-foreground">IP: {selectedSubmission.ip}</span>
+          </div>
 
-        <div class="rounded-lg border">
-          {#each Object.entries(selectedSubmission.data) as [key, value], i}
-            <div class="flex gap-4 px-4 py-3 {i > 0 ? 'border-t' : ''}">
-              <span class="w-24 shrink-0 text-sm font-medium text-muted-foreground capitalize">
-                {key.replace(/_/g, " ")}
-              </span>
-              <span
-                class="min-w-0 text-sm whitespace-pre-wrap break-words [overflow-wrap:anywhere]"
-              >
-                {displayValue(value, key)}
-              </span>
-            </div>
-          {/each}
-        </div>
+          <div class="rounded-lg border">
+            {#each Object.entries(selectedSubmission.data) as [key, value], i}
+              <div class="flex gap-4 px-4 py-3 {i > 0 ? 'border-t' : ''}">
+                <span class="w-24 shrink-0 text-sm font-medium text-muted-foreground capitalize">
+                  {key.replace(/_/g, " ")}
+                </span>
+                <span
+                  class="min-w-0 text-sm whitespace-pre-wrap break-words [overflow-wrap:anywhere]"
+                >
+                  {displayValue(value, key)}
+                </span>
+              </div>
+            {/each}
+          </div>
 
-        <div class="flex flex-wrap items-center gap-2">
-          {#if canModerate(selectedSubmission.formName) && selectedSubmission.status !== "reviewed"}
-            <Button
-              size="sm"
-              onclick={() => void markSubmission(selectedSubmission!.id, "reviewed")}
-              disabled={mutatingSubmissionId === selectedSubmission.id}
-            >
-              <CheckCircle class="mr-1 size-3" />
-              Mark reviewed
-            </Button>
-          {/if}
-          {#if canModerate(selectedSubmission.formName) && selectedSubmission.status !== "spam"}
-            <Button
-              variant="outline"
-              size="sm"
-              onclick={() => void markSubmission(selectedSubmission!.id, "spam")}
-              disabled={mutatingSubmissionId === selectedSubmission.id}
-            >
-              <AlertTriangle class="mr-1 size-3" />
-              Mark as spam
-            </Button>
-          {/if}
-          {#if canModerate(selectedSubmission.formName, true)}<Button
-              variant="destructive"
-              size="sm"
-              onclick={() => (confirmingDelete = true)}
-              disabled={mutatingSubmissionId === selectedSubmission.id}
-            >
-              <Trash2 class="mr-1 size-3" />
-              Delete
-            </Button>{/if}
-        </div>
-        {#if confirmingDelete}
-          <div class="rounded-md border border-destructive/30 p-3 space-y-3">
-            <p class="text-sm">Permanently delete this submission? This cannot be undone.</p>
-            <div class="flex flex-wrap gap-2">
+          <div class="flex flex-wrap items-center gap-2">
+            {#if canModerate(selectedSubmission.formName) && selectedSubmission.status !== "reviewed"}
               <Button
                 size="sm"
-                variant="outline"
-                disabled={!!mutatingSubmissionId}
-                onclick={() => (confirmingDelete = false)}
+                onclick={() => void markSubmission(selectedSubmission!.id, "reviewed")}
+                disabled={mutatingSubmissionId === selectedSubmission.id}
               >
-                Cancel
-              </Button><Button
-                size="sm"
-                variant="destructive"
-                disabled={!!mutatingSubmissionId}
-                onclick={() => void deleteSubmission(selectedSubmission!.id)}
-              >
-                {mutatingSubmissionId ? "Deleting…" : "Delete submission"}
+                <CheckCircle class="mr-1 size-3" />
+                Mark reviewed
               </Button>
-            </div>
+            {/if}
+            {#if canModerate(selectedSubmission.formName) && selectedSubmission.status !== "spam"}
+              <Button
+                variant="outline"
+                size="sm"
+                onclick={() => void markSubmission(selectedSubmission!.id, "spam")}
+                disabled={mutatingSubmissionId === selectedSubmission.id}
+              >
+                <AlertTriangle class="mr-1 size-3" />
+                Mark as spam
+              </Button>
+            {/if}
+            {#if canModerate(selectedSubmission.formName, true)}<Button
+                variant="destructive"
+                size="sm"
+                onclick={() => (confirmingDelete = true)}
+                disabled={mutatingSubmissionId === selectedSubmission.id}
+              >
+                <Trash2 class="mr-1 size-3" />
+                Delete
+              </Button>{/if}
           </div>
-        {/if}
-        {#if submissionActionError}<p role="alert" class="text-sm text-destructive">
-            {submissionActionError}
-          </p>{/if}
-      </div>
+          {#if confirmingDelete}
+            <div class="rounded-md border border-destructive/30 p-3 space-y-3">
+              <p class="text-sm">Permanently delete this submission? This cannot be undone.</p>
+              <div class="flex flex-wrap gap-2">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={!!mutatingSubmissionId}
+                  onclick={() => (confirmingDelete = false)}
+                >
+                  Cancel
+                </Button><Button
+                  size="sm"
+                  variant="destructive"
+                  disabled={!!mutatingSubmissionId}
+                  onclick={() => void deleteSubmission(selectedSubmission!.id)}
+                >
+                  {mutatingSubmissionId ? "Deleting…" : "Delete submission"}
+                </Button>
+              </div>
+            </div>
+          {/if}
+          {#if submissionActionError}<p role="alert" class="text-sm text-destructive">
+              {submissionActionError}
+            </p>{/if}
+        </div>
+      </Dialog.Body>
     {/if}
   </Dialog.Content>
 </Dialog.Root>
 
 <!-- Embed Code Dialog -->
 <Dialog.Root bind:open={showEmbed}>
-  <Dialog.Content class="sm:max-w-lg min-w-0 overflow-x-hidden">
+  <Dialog.Content class="sm:max-w-lg">
     <Dialog.Header>
       <Dialog.Title>Embed {selectedEmbedForm?.collectionLabel ?? "Form"}</Dialog.Title>
     </Dialog.Header>
 
-    <div class="min-w-0 max-w-full space-y-4">
-      {#if selectedEmbedForm && !selectedEmbedForm.enabled}<p class="text-sm text-muted-foreground">
-          Enable submissions in Settings before using this form.
-        </p>{/if}
-      <div class="flex gap-2">
-        <button
-          class="rounded-md px-3 py-1.5 text-sm transition-colors {embedFormat === 'html'
-            ? 'bg-primary text-primary-foreground'
-            : 'bg-muted text-muted-foreground'}"
-          aria-pressed={embedFormat === "html"}
-          onclick={() => (embedFormat = "html")}
-        >
-          HTML Form
-        </button>
-        <button
-          class="rounded-md px-3 py-1.5 text-sm transition-colors {embedFormat === 'iframe'
-            ? 'bg-primary text-primary-foreground'
-            : 'bg-muted text-muted-foreground'}"
-          aria-pressed={embedFormat === "iframe"}
-          onclick={() => (embedFormat = "iframe")}
-        >
-          iFrame
-        </button>
-      </div>
+    <Dialog.Body>
+      <div class="min-w-0 max-w-full space-y-4">
+        {#if selectedEmbedForm && !selectedEmbedForm.enabled}<p class="text-sm text-muted-foreground">
+            Enable submissions in Settings before using this form.
+          </p>{/if}
+        <div class="flex gap-2">
+          <button
+            class="rounded-md px-3 py-1.5 text-sm transition-colors {embedFormat === 'html'
+              ? 'bg-primary text-primary-foreground'
+              : 'bg-muted text-muted-foreground'}"
+            aria-pressed={embedFormat === "html"}
+            onclick={() => (embedFormat = "html")}
+          >
+            HTML Form
+          </button>
+          <button
+            class="rounded-md px-3 py-1.5 text-sm transition-colors {embedFormat === 'iframe'
+              ? 'bg-primary text-primary-foreground'
+              : 'bg-muted text-muted-foreground'}"
+            aria-pressed={embedFormat === "iframe"}
+            onclick={() => (embedFormat = "iframe")}
+          >
+            iFrame
+          </button>
+        </div>
 
-      <div class="relative min-w-0 max-w-full">
-        <textarea
-          readonly
-          wrap="off"
-          aria-label="Embed code"
-          rows={embedFormat === "iframe" ? 7 : 12}
-          value={embedCode}
-          class="block w-full min-w-0 max-w-full max-h-[min(16rem,40dvh)] resize-none overflow-auto rounded-lg bg-muted p-4 pr-14 text-xs font-mono focus-visible:outline-2 focus-visible:outline-ring"
-        ></textarea>
-        <Button
-          variant="outline"
-          size="sm"
-          class="absolute right-2 top-2"
-          aria-label="Copy embed code"
-          onclick={async () => {
-            try {
-              await navigator.clipboard.writeText(embedCode);
-              toast.success("Embed code copied");
-            } catch {
-              toast.error("Could not copy. Select and copy the code manually.");
-            }
-          }}
-        >
-          <Copy class="size-3" />
-        </Button>
-      </div>
+        <div class="relative min-w-0 max-w-full">
+          <textarea
+            readonly
+            wrap="off"
+            aria-label="Embed code"
+            rows={embedFormat === "iframe" ? 7 : 12}
+            value={embedCode}
+            class="block w-full min-w-0 max-w-full max-h-[min(16rem,40dvh)] resize-none overflow-auto rounded-lg bg-muted p-4 pr-14 text-xs font-mono focus-visible:outline-2 focus-visible:outline-ring"
+          ></textarea>
+          <Button
+            variant="outline"
+            size="sm"
+            class="absolute right-2 top-2"
+            aria-label="Copy embed code"
+            onclick={async () => {
+              try {
+                await navigator.clipboard.writeText(embedCode);
+                toast.success("Embed code copied");
+              } catch {
+                toast.error("Could not copy. Select and copy the code manually.");
+              }
+            }}
+          >
+            <Copy class="size-3" />
+          </Button>
+        </div>
 
-      <p class="text-xs text-muted-foreground">
-        {#if embedFormat === "html"}
-          Paste this code into your website.
-        {:else}
-          Embeds the hosted form, including CAPTCHA and regional date inputs.
-        {/if}
-      </p>
-    </div>
+        <p class="text-xs text-muted-foreground">
+          {#if embedFormat === "html"}
+            Paste this code into your website.
+          {:else}
+            Embeds the hosted form, including CAPTCHA and regional date inputs.
+          {/if}
+        </p>
+      </div>
+    </Dialog.Body>
 
     <Dialog.Footer>
       <Button variant="outline" onclick={() => (showEmbed = false)}>Close</Button>
@@ -1476,176 +1484,178 @@ ${options}
 
 <!-- Form Builder Dialog -->
 <Dialog.Root bind:open={showFormBuilder}>
-  <Dialog.Content class="sm:max-w-xl max-h-[85vh] overflow-y-auto">
+  <Dialog.Content class="sm:max-w-xl">
     <Dialog.Header>
       <Dialog.Title>Form Fields</Dialog.Title>
       <Dialog.Description>Field changes also update the collection schema.</Dialog.Description>
     </Dialog.Header>
 
-    <div class="space-y-3">
-      <fieldset disabled={savingSchema} class="min-w-0 space-y-3">
-        {#if builderFields.length === 0}
-          <div
-            class="flex flex-col items-center justify-center rounded-lg border border-dashed py-8"
-          >
-            <ListChecks class="mb-2 size-8 text-muted-foreground/50" />
-            <p class="text-sm text-muted-foreground">No fields yet. Add your first field.</p>
-          </div>
-        {:else}
-          {#each builderFields as field (field.id)}
-            <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <Dialog.Body>
+      <div class="space-y-3">
+        <fieldset disabled={savingSchema} class="min-w-0 space-y-3">
+          {#if builderFields.length === 0}
             <div
-              class="rounded-lg border transition-all {dragOverFieldId === field.id
-                ? 'ring-2 ring-primary'
-                : ''} {editingFieldId === field.id ? 'bg-accent/30' : ''}"
-              ondragover={(e) => handleFieldDragOver(e, field.id)}
-              ondragleave={() => (dragOverFieldId = null)}
-              ondrop={() => handleFieldDrop(field.id)}
+              class="flex flex-col items-center justify-center rounded-lg border border-dashed py-8"
             >
-              <div class="flex flex-wrap items-center gap-2 px-3 py-2">
-                <!-- svelte-ignore a11y_no_static_element_interactions -->
-                <div
-                  class="cursor-grab text-muted-foreground active:cursor-grabbing"
-                  draggable="true"
-                  ondragstart={() => handleFieldDragStart(field.id)}
-                  ondragend={() => {
-                    draggingFieldId = null;
-                    dragOverFieldId = null;
-                  }}
-                >
-                  <GripVertical class="size-4" />
-                </div>
-
-                <div class="min-w-0 flex-1 space-y-1">
-                  <p class="break-words text-sm font-medium">{field.label || "Untitled"}</p>
-                  <div class="flex flex-wrap gap-1">
-                    {#if field.required}<Badge variant="outline" class="text-[10px]">
-                        Required
-                      </Badge>{/if}<Badge variant="secondary" class="text-[10px]">
-                      {field.type}
-                    </Badge>
-                  </div>
-                </div>
-                <div class="ml-auto flex shrink-0 items-center gap-1">
-                  <button
-                    aria-label="Move {field.label} up"
-                    class="flex size-7 items-center justify-center rounded hover:bg-muted disabled:opacity-30"
-                    disabled={builderFields[0]?.id === field.id}
-                    onclick={() => moveField(field.id, -1)}
-                  >
-                    ↑
-                  </button>
-                  <button
-                    aria-label="Move {field.label} down"
-                    class="flex size-7 items-center justify-center rounded hover:bg-muted disabled:opacity-30"
-                    disabled={builderFields.at(-1)?.id === field.id}
-                    onclick={() => moveField(field.id, 1)}
-                  >
-                    ↓
-                  </button>
-                  <button
-                    class="flex size-7 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
-                    aria-label="Edit {field.label || 'field'}"
-                    aria-expanded={editingFieldId === field.id}
-                    onclick={() => (editingFieldId = editingFieldId === field.id ? null : field.id)}
-                  >
-                    <Settings class="size-3.5" />
-                  </button>
-                  <button
-                    class="flex size-7 items-center justify-center rounded text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                    aria-label="Remove {field.label || 'field'}"
-                    onclick={() => removeBuilderField(field.id)}
-                  >
-                    <X class="size-3.5" />
-                  </button>
-                </div>
-              </div>
-
-              <!-- Expanded field editor -->
-              {#if editingFieldId === field.id}
-                <div class="space-y-3 border-t px-3 py-3">
-                  <div class="grid grid-cols-2 gap-3">
-                    <div class="space-y-1">
-                      <label for="fb-label-{field.id}" class="text-xs font-medium">Label</label>
-                      <Input
-                        id="fb-label-{field.id}"
-                        bind:value={field.label}
-                        class="h-8 text-xs"
-                        placeholder="Field label"
-                      />
-                    </div>
-                    <div class="space-y-1">
-                      <label for="fb-name-{field.id}" class="text-xs font-medium">API name</label>
-                      <Input
-                        id="fb-name-{field.id}"
-                        bind:value={field.name}
-                        class="h-8 font-mono text-xs"
-                        placeholder="field_name"
-                      />
-                    </div>
-                  </div>
-                  <div class="grid grid-cols-2 gap-3">
-                    <div class="space-y-1">
-                      <span class="text-xs font-medium">Type</span>
-                      <Select.Root
-                        type="single"
-                        value={field.type}
-                        onValueChange={(v) => {
-                          if (v) field.type = v as FormField["type"];
-                        }}
-                      >
-                        <Select.Trigger aria-label="Type for {field.label}" class="h-8 text-xs">
-                          {FIELD_TYPES.find((t) => t.value === field.type)?.label ?? field.type}
-                        </Select.Trigger>
-                        <Select.Content>
-                          {#each FIELD_TYPES as ft}
-                            <Select.Item value={ft.value}>{ft.label}</Select.Item>
-                          {/each}
-                        </Select.Content>
-                      </Select.Root>
-                    </div>
-                    <div class="space-y-1">
-                      <label for="fb-ph-{field.id}" class="text-xs font-medium">Placeholder</label>
-                      <Input
-                        id="fb-ph-{field.id}"
-                        bind:value={field.placeholder}
-                        class="h-8 text-xs"
-                        placeholder="Placeholder text"
-                      />
-                    </div>
-                  </div>
-                  <div class="flex items-center gap-3">
-                    <div class="flex items-center gap-2">
-                      <Switch.Root id="fb-req-{field.id}" bind:checked={field.required} />
-                      <label for="fb-req-{field.id}" class="text-xs font-medium">Required</label>
-                    </div>
-                  </div>
-                  {#if field.type === "select" || field.type === "multiselect"}
-                    <div class="space-y-1">
-                      <label for="fb-opts-{field.id}" class="text-xs font-medium">
-                        Options (comma-separated)
-                      </label>
-                      <Input
-                        id="fb-opts-{field.id}"
-                        bind:value={field.optionsText}
-                        class="h-8 text-xs"
-                        placeholder="Option 1, Option 2, Option 3"
-                      />
-                    </div>
-                  {/if}
-                </div>
-              {/if}
+              <ListChecks class="mb-2 size-8 text-muted-foreground/50" />
+              <p class="text-sm text-muted-foreground">No fields yet. Add your first field.</p>
             </div>
-          {/each}
-        {/if}
+          {:else}
+            {#each builderFields as field (field.id)}
+              <!-- svelte-ignore a11y_no_static_element_interactions -->
+              <div
+                class="rounded-lg border transition-all {dragOverFieldId === field.id
+                  ? 'ring-2 ring-primary'
+                  : ''} {editingFieldId === field.id ? 'bg-accent/30' : ''}"
+                ondragover={(e) => handleFieldDragOver(e, field.id)}
+                ondragleave={() => (dragOverFieldId = null)}
+                ondrop={() => handleFieldDrop(field.id)}
+              >
+                <div class="flex flex-wrap items-center gap-2 px-3 py-2">
+                  <!-- svelte-ignore a11y_no_static_element_interactions -->
+                  <div
+                    class="cursor-grab text-muted-foreground active:cursor-grabbing"
+                    draggable="true"
+                    ondragstart={() => handleFieldDragStart(field.id)}
+                    ondragend={() => {
+                      draggingFieldId = null;
+                      dragOverFieldId = null;
+                    }}
+                  >
+                    <GripVertical class="size-4" />
+                  </div>
 
-        <Button variant="outline" class="w-full" onclick={addBuilderField}>
-          <Plus class="mr-2 size-4" />
-          Add field
-        </Button>
-      </fieldset>
-      {#if schemaError}<p role="alert" class="text-sm text-destructive">{schemaError}</p>{/if}
-    </div>
+                  <div class="min-w-0 flex-1 space-y-1">
+                    <p class="break-words text-sm font-medium">{field.label || "Untitled"}</p>
+                    <div class="flex flex-wrap gap-1">
+                      {#if field.required}<Badge variant="outline" class="text-[10px]">
+                          Required
+                        </Badge>{/if}<Badge variant="secondary" class="text-[10px]">
+                        {field.type}
+                      </Badge>
+                    </div>
+                  </div>
+                  <div class="ml-auto flex shrink-0 items-center gap-1">
+                    <button
+                      aria-label="Move {field.label} up"
+                      class="flex size-7 items-center justify-center rounded hover:bg-muted disabled:opacity-30"
+                      disabled={builderFields[0]?.id === field.id}
+                      onclick={() => moveField(field.id, -1)}
+                    >
+                      ↑
+                    </button>
+                    <button
+                      aria-label="Move {field.label} down"
+                      class="flex size-7 items-center justify-center rounded hover:bg-muted disabled:opacity-30"
+                      disabled={builderFields.at(-1)?.id === field.id}
+                      onclick={() => moveField(field.id, 1)}
+                    >
+                      ↓
+                    </button>
+                    <button
+                      class="flex size-7 items-center justify-center rounded text-muted-foreground hover:bg-muted hover:text-foreground"
+                      aria-label="Edit {field.label || 'field'}"
+                      aria-expanded={editingFieldId === field.id}
+                      onclick={() => (editingFieldId = editingFieldId === field.id ? null : field.id)}
+                    >
+                      <Settings class="size-3.5" />
+                    </button>
+                    <button
+                      class="flex size-7 items-center justify-center rounded text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                      aria-label="Remove {field.label || 'field'}"
+                      onclick={() => removeBuilderField(field.id)}
+                    >
+                      <X class="size-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                <!-- Expanded field editor -->
+                {#if editingFieldId === field.id}
+                  <div class="space-y-3 border-t px-3 py-3">
+                    <div class="grid grid-cols-2 gap-3">
+                      <div class="space-y-1">
+                        <label for="fb-label-{field.id}" class="text-xs font-medium">Label</label>
+                        <Input
+                          id="fb-label-{field.id}"
+                          bind:value={field.label}
+                          class="h-8 text-xs"
+                          placeholder="Field label"
+                        />
+                      </div>
+                      <div class="space-y-1">
+                        <label for="fb-name-{field.id}" class="text-xs font-medium">API name</label>
+                        <Input
+                          id="fb-name-{field.id}"
+                          bind:value={field.name}
+                          class="h-8 font-mono text-xs"
+                          placeholder="field_name"
+                        />
+                      </div>
+                    </div>
+                    <div class="grid grid-cols-2 gap-3">
+                      <div class="space-y-1">
+                        <span class="text-xs font-medium">Type</span>
+                        <Select.Root
+                          type="single"
+                          value={field.type}
+                          onValueChange={(v) => {
+                            if (v) field.type = v as FormField["type"];
+                          }}
+                        >
+                          <Select.Trigger aria-label="Type for {field.label}" class="h-8 text-xs">
+                            {FIELD_TYPES.find((t) => t.value === field.type)?.label ?? field.type}
+                          </Select.Trigger>
+                          <Select.Content>
+                            {#each FIELD_TYPES as ft}
+                              <Select.Item value={ft.value}>{ft.label}</Select.Item>
+                            {/each}
+                          </Select.Content>
+                        </Select.Root>
+                      </div>
+                      <div class="space-y-1">
+                        <label for="fb-ph-{field.id}" class="text-xs font-medium">Placeholder</label>
+                        <Input
+                          id="fb-ph-{field.id}"
+                          bind:value={field.placeholder}
+                          class="h-8 text-xs"
+                          placeholder="Placeholder text"
+                        />
+                      </div>
+                    </div>
+                    <div class="flex items-center gap-3">
+                      <div class="flex items-center gap-2">
+                        <Switch.Root id="fb-req-{field.id}" bind:checked={field.required} />
+                        <label for="fb-req-{field.id}" class="text-xs font-medium">Required</label>
+                      </div>
+                    </div>
+                    {#if field.type === "select" || field.type === "multiselect"}
+                      <div class="space-y-1">
+                        <label for="fb-opts-{field.id}" class="text-xs font-medium">
+                          Options (comma-separated)
+                        </label>
+                        <Input
+                          id="fb-opts-{field.id}"
+                          bind:value={field.optionsText}
+                          class="h-8 text-xs"
+                          placeholder="Option 1, Option 2, Option 3"
+                        />
+                      </div>
+                    {/if}
+                  </div>
+                {/if}
+              </div>
+            {/each}
+          {/if}
+
+          <Button variant="outline" class="w-full" onclick={addBuilderField}>
+            <Plus class="mr-2 size-4" />
+            Add field
+          </Button>
+        </fieldset>
+        {#if schemaError}<p role="alert" class="text-sm text-destructive">{schemaError}</p>{/if}
+      </div>
+    </Dialog.Body>
 
     <Dialog.Footer>
       <Button disabled={savingSchema} variant="outline" onclick={() => (showFormBuilder = false)}>

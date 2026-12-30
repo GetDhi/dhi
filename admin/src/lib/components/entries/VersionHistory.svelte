@@ -812,266 +812,268 @@
       <Dialog.Title>{diffTitle || "Compare saved content"}</Dialog.Title>
     </Dialog.Header>
 
-    {#if diffLoading}
-      <div class="flex items-center justify-center py-8">
-        <Loader2 class="size-5 animate-spin text-muted-foreground" />
-      </div>
-    {:else if diff}
-      <div bind:this={diffScrollBody} class="min-w-0 max-h-96 space-y-3 overflow-y-auto">
-        <div class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-          <Badge variant="outline">{diffLeftLabel}</Badge>
-          <span>to</span>
-          <Badge variant="outline">{diffRightLabel}</Badge>
+    <Dialog.Body bind:ref={diffScrollBody}>
+      {#if diffLoading}
+        <div class="flex items-center justify-center py-8">
+          <Loader2 class="size-5 animate-spin text-muted-foreground" />
         </div>
-        {#if diff.status}
-          <div class="min-w-0 rounded-md border p-3">
-            <p class="mb-1 text-xs font-medium text-muted-foreground">Status</p>
-            <div class="flex items-center gap-2 text-sm">
-              <span
-                class="rounded bg-red-500/10 px-1.5 py-0.5 text-red-600 line-through dark:text-red-400"
-              >
-                {diff.status[0]}
-              </span>
-              <span class="text-muted-foreground">&rarr;</span>
-              <span
-                class="rounded bg-green-500/10 px-1.5 py-0.5 text-green-600 dark:text-green-400"
-              >
-                {diff.status[1]}
-              </span>
-            </div>
+      {:else if diff}
+        <div class="min-w-0 space-y-3">
+          <div class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+            <Badge variant="outline">{diffLeftLabel}</Badge>
+            <span>to</span>
+            <Badge variant="outline">{diffRightLabel}</Badge>
           </div>
-        {/if}
-        {#if diff.slug}
-          <div class="min-w-0 rounded-md border p-3">
-            <p class="mb-1 text-xs font-medium text-muted-foreground">Slug</p>
-            <div class="flex items-center gap-2 text-sm">
-              <span
-                class="rounded bg-red-500/10 px-1.5 py-0.5 text-red-600 line-through dark:text-red-400"
-              >
-                {diff.slug[0]}
-              </span>
-              <span class="text-muted-foreground">&rarr;</span>
-              <span
-                class="rounded bg-green-500/10 px-1.5 py-0.5 text-green-600 dark:text-green-400"
-              >
-                {diff.slug[1]}
-              </span>
+          {#if diff.status}
+            <div class="min-w-0 rounded-md border p-3">
+              <p class="mb-1 text-xs font-medium text-muted-foreground">Status</p>
+              <div class="flex items-center gap-2 text-sm">
+                <span
+                  class="rounded bg-red-500/10 px-1.5 py-0.5 text-red-600 line-through dark:text-red-400"
+                >
+                  {diff.status[0]}
+                </span>
+                <span class="text-muted-foreground">&rarr;</span>
+                <span
+                  class="rounded bg-green-500/10 px-1.5 py-0.5 text-green-600 dark:text-green-400"
+                >
+                  {diff.status[1]}
+                </span>
+              </div>
             </div>
-          </div>
-        {/if}
-        {#if diff.locale}
-          <div class="min-w-0 rounded-md border p-3">
-            <p class="mb-1 text-xs font-medium text-muted-foreground">Locale</p>
-            <div class="flex items-center gap-2 text-sm">
-              <span
-                class="rounded bg-red-500/10 px-1.5 py-0.5 text-red-600 line-through dark:text-red-400"
-              >
-                {diff.locale[0]}
-              </span>
-              <span class="text-muted-foreground">&rarr;</span>
-              <span
-                class="rounded bg-green-500/10 px-1.5 py-0.5 text-green-600 dark:text-green-400"
-              >
-                {diff.locale[1]}
-              </span>
+          {/if}
+          {#if diff.slug}
+            <div class="min-w-0 rounded-md border p-3">
+              <p class="mb-1 text-xs font-medium text-muted-foreground">Slug</p>
+              <div class="flex items-center gap-2 text-sm">
+                <span
+                  class="rounded bg-red-500/10 px-1.5 py-0.5 text-red-600 line-through dark:text-red-400"
+                >
+                  {diff.slug[0]}
+                </span>
+                <span class="text-muted-foreground">&rarr;</span>
+                <span
+                  class="rounded bg-green-500/10 px-1.5 py-0.5 text-green-600 dark:text-green-400"
+                >
+                  {diff.slug[1]}
+                </span>
+              </div>
             </div>
-          </div>
-        {/if}
-        {#if diff.comment_mode}
-          <div class="min-w-0 rounded-md border p-3">
-            <p class="mb-1 text-xs font-medium text-muted-foreground">Public comments</p>
-            <div class="flex items-center gap-2 text-sm">
-              <span
-                class="rounded bg-red-500/10 px-1.5 py-0.5 text-red-600 line-through dark:text-red-400"
-              >
-                {diff.comment_mode[0]}
-              </span>
-              <span class="text-muted-foreground">&rarr;</span>
-              <span
-                class="rounded bg-green-500/10 px-1.5 py-0.5 text-green-600 dark:text-green-400"
-              >
-                {diff.comment_mode[1]}
-              </span>
+          {/if}
+          {#if diff.locale}
+            <div class="min-w-0 rounded-md border p-3">
+              <p class="mb-1 text-xs font-medium text-muted-foreground">Locale</p>
+              <div class="flex items-center gap-2 text-sm">
+                <span
+                  class="rounded bg-red-500/10 px-1.5 py-0.5 text-red-600 line-through dark:text-red-400"
+                >
+                  {diff.locale[0]}
+                </span>
+                <span class="text-muted-foreground">&rarr;</span>
+                <span
+                  class="rounded bg-green-500/10 px-1.5 py-0.5 text-green-600 dark:text-green-400"
+                >
+                  {diff.locale[1]}
+                </span>
+              </div>
             </div>
-          </div>
-        {/if}
-        {#if diff.scheduled_at}
-          <div class="min-w-0 rounded-md border p-3">
-            <p class="mb-1 text-xs font-medium text-muted-foreground">Scheduled time</p>
-            <div class="flex items-center gap-2 text-sm">
-              <span
-                class="rounded bg-red-500/10 px-1.5 py-0.5 text-red-600 line-through dark:text-red-400"
-              >
-                {formatMaybeDate(diff.scheduled_at[0])}
-              </span>
-              <span class="text-muted-foreground">&rarr;</span>
-              <span
-                class="rounded bg-green-500/10 px-1.5 py-0.5 text-green-600 dark:text-green-400"
-              >
-                {formatMaybeDate(diff.scheduled_at[1])}
-              </span>
+          {/if}
+          {#if diff.comment_mode}
+            <div class="min-w-0 rounded-md border p-3">
+              <p class="mb-1 text-xs font-medium text-muted-foreground">Public comments</p>
+              <div class="flex items-center gap-2 text-sm">
+                <span
+                  class="rounded bg-red-500/10 px-1.5 py-0.5 text-red-600 line-through dark:text-red-400"
+                >
+                  {diff.comment_mode[0]}
+                </span>
+                <span class="text-muted-foreground">&rarr;</span>
+                <span
+                  class="rounded bg-green-500/10 px-1.5 py-0.5 text-green-600 dark:text-green-400"
+                >
+                  {diff.comment_mode[1]}
+                </span>
+              </div>
             </div>
-          </div>
-        {/if}
-        {#if diff.published_at}
-          <div class="min-w-0 rounded-md border p-3">
-            <p class="mb-1 text-xs font-medium text-muted-foreground">Published time</p>
-            <div class="flex items-center gap-2 text-sm">
-              <span
-                class="rounded bg-red-500/10 px-1.5 py-0.5 text-red-600 line-through dark:text-red-400"
-              >
-                {formatMaybeDate(diff.published_at[0])}
-              </span>
-              <span class="text-muted-foreground">&rarr;</span>
-              <span
-                class="rounded bg-green-500/10 px-1.5 py-0.5 text-green-600 dark:text-green-400"
-              >
-                {formatMaybeDate(diff.published_at[1])}
-              </span>
+          {/if}
+          {#if diff.scheduled_at}
+            <div class="min-w-0 rounded-md border p-3">
+              <p class="mb-1 text-xs font-medium text-muted-foreground">Scheduled time</p>
+              <div class="flex items-center gap-2 text-sm">
+                <span
+                  class="rounded bg-red-500/10 px-1.5 py-0.5 text-red-600 line-through dark:text-red-400"
+                >
+                  {formatMaybeDate(diff.scheduled_at[0])}
+                </span>
+                <span class="text-muted-foreground">&rarr;</span>
+                <span
+                  class="rounded bg-green-500/10 px-1.5 py-0.5 text-green-600 dark:text-green-400"
+                >
+                  {formatMaybeDate(diff.scheduled_at[1])}
+                </span>
+              </div>
             </div>
-          </div>
-        {/if}
-        {#each orderedDiffEntries(diff.modified) as [key, [before, after]]}
-          <div class="min-w-0 rounded-md border p-3">
-            <div class="mb-2 flex flex-wrap items-center gap-2">
-              <p class="text-xs font-medium text-muted-foreground">
-                {fieldLabel(key)}
+          {/if}
+          {#if diff.published_at}
+            <div class="min-w-0 rounded-md border p-3">
+              <p class="mb-1 text-xs font-medium text-muted-foreground">Published time</p>
+              <div class="flex items-center gap-2 text-sm">
+                <span
+                  class="rounded bg-red-500/10 px-1.5 py-0.5 text-red-600 line-through dark:text-red-400"
+                >
+                  {formatMaybeDate(diff.published_at[0])}
+                </span>
+                <span class="text-muted-foreground">&rarr;</span>
+                <span
+                  class="rounded bg-green-500/10 px-1.5 py-0.5 text-green-600 dark:text-green-400"
+                >
+                  {formatMaybeDate(diff.published_at[1])}
+                </span>
+              </div>
+            </div>
+          {/if}
+          {#each orderedDiffEntries(diff.modified) as [key, [before, after]]}
+            <div class="min-w-0 rounded-md border p-3">
+              <div class="mb-2 flex flex-wrap items-center gap-2">
+                <p class="text-xs font-medium text-muted-foreground">
+                  {fieldLabel(key)}
+                </p>
+                {#if fieldIsRich(key)}
+                  <Badge variant="outline">Rich field</Badge>
+                {/if}
+              </div>
+              {#if fieldIsRich(key)}
+                <div class="grid min-w-0 grid-cols-1 gap-3 lg:grid-cols-2">
+                  <div class="min-w-0 rounded border border-red-500/20 bg-red-500/5 p-3">
+                    <p
+                      class="mb-2 text-[11px] font-medium uppercase tracking-[0.12em] text-red-600 dark:text-red-400"
+                    >
+                      Before
+                    </p>
+                    {#if diffCompatibilitySummary(before)}
+                      <p class="mb-2 text-[11px] text-amber-700">
+                        {documentCompatibilitySurfaceTitle("diff")}: {diffCompatibilitySummary(
+                          before,
+                        )}
+                      </p>
+                    {/if}
+                    <div
+                      class="editor-document rounded-md border bg-background p-3"
+                      use:enhanceMermaidHtml={renderRichValue(before)}
+                    >
+                      {@html renderRichValue(before)}
+                    </div>
+                  </div>
+                  <div class="min-w-0 rounded border border-green-500/20 bg-green-500/5 p-3">
+                    <p
+                      class="mb-2 text-[11px] font-medium uppercase tracking-[0.12em] text-green-600 dark:text-green-400"
+                    >
+                      After
+                    </p>
+                    {#if diffCompatibilitySummary(after)}
+                      <p class="mb-2 text-[11px] text-amber-700">
+                        {documentCompatibilitySurfaceTitle("diff")}: {diffCompatibilitySummary(after)}
+                      </p>
+                    {/if}
+                    <div
+                      class="editor-document rounded-md border bg-background p-3"
+                      use:enhanceMermaidHtml={renderRichValue(after)}
+                    >
+                      {@html renderRichValue(after)}
+                    </div>
+                  </div>
+                </div>
+              {:else}
+                <div class="space-y-1 text-sm">
+                  <div class="rounded bg-red-500/10 p-2 text-red-600 dark:text-red-400">
+                    <pre class="whitespace-pre-wrap font-mono text-xs">{formatDiffValue(
+                        before,
+                        key,
+                      )}</pre>
+                  </div>
+                  <div class="rounded bg-green-500/10 p-2 text-green-600 dark:text-green-400">
+                    <pre class="whitespace-pre-wrap font-mono text-xs">{formatDiffValue(
+                        after,
+                        key,
+                      )}</pre>
+                  </div>
+                </div>
+              {/if}
+            </div>
+          {/each}
+          {#if hiddenDiffCount(diff.modified) > 0}
+            <div class="rounded-md border border-dashed p-3 text-xs text-muted-foreground">
+              {hiddenDiffCount(diff.modified)} changed field{hiddenDiffCount(diff.modified) === 1
+                ? ""
+                : "s"} not visible in the current schema are omitted from this diff view.
+            </div>
+          {/if}
+          {#each orderedDiffEntries(diff.added) as [key, value]}
+            <div class="rounded-md border border-green-500/20 p-3">
+              <p class="mb-1 text-xs font-medium text-green-600 dark:text-green-400">
+                + {fieldLabel(key)}
               </p>
               {#if fieldIsRich(key)}
-                <Badge variant="outline">Rich field</Badge>
+                {#if diffCompatibilitySummary(value)}
+                  <p class="mb-2 text-[11px] text-amber-700">
+                    {documentCompatibilitySurfaceTitle("diff")}: {diffCompatibilitySummary(value)}
+                  </p>
+                {/if}
+                <div
+                  class="editor-document rounded-md border bg-background p-3"
+                  use:enhanceMermaidHtml={renderRichValue(value)}
+                >
+                  {@html renderRichValue(value)}
+                </div>
+              {:else}
+                <pre class="whitespace-pre-wrap font-mono text-xs">{formatDiffValue(value, key)}</pre>
               {/if}
             </div>
-            {#if fieldIsRich(key)}
-              <div class="grid min-w-0 grid-cols-1 gap-3 lg:grid-cols-2">
-                <div class="min-w-0 rounded border border-red-500/20 bg-red-500/5 p-3">
-                  <p
-                    class="mb-2 text-[11px] font-medium uppercase tracking-[0.12em] text-red-600 dark:text-red-400"
-                  >
-                    Before
+          {/each}
+          {#if hiddenDiffCount(diff.added) > 0}
+            <div class="rounded-md border border-dashed p-3 text-xs text-muted-foreground">
+              {hiddenDiffCount(diff.added)} added field{hiddenDiffCount(diff.added) === 1 ? "" : "s"} not
+              visible in the current schema are omitted from this diff view.
+            </div>
+          {/if}
+          {#each orderedDiffEntries(diff.removed) as [key, value]}
+            <div class="rounded-md border border-red-500/20 p-3">
+              <p class="mb-1 text-xs font-medium text-red-600 dark:text-red-400">
+                - {fieldLabel(key)}
+              </p>
+              {#if fieldIsRich(key)}
+                {#if diffCompatibilitySummary(value)}
+                  <p class="mb-2 text-[11px] text-amber-700">
+                    {documentCompatibilitySurfaceTitle("diff")}: {diffCompatibilitySummary(value)}
                   </p>
-                  {#if diffCompatibilitySummary(before)}
-                    <p class="mb-2 text-[11px] text-amber-700">
-                      {documentCompatibilitySurfaceTitle("diff")}: {diffCompatibilitySummary(
-                        before,
-                      )}
-                    </p>
-                  {/if}
-                  <div
-                    class="editor-document rounded-md border bg-background p-3"
-                    use:enhanceMermaidHtml={renderRichValue(before)}
-                  >
-                    {@html renderRichValue(before)}
-                  </div>
+                {/if}
+                <div
+                  class="editor-document rounded-md border bg-background p-3"
+                  use:enhanceMermaidHtml={renderRichValue(value)}
+                >
+                  {@html renderRichValue(value)}
                 </div>
-                <div class="min-w-0 rounded border border-green-500/20 bg-green-500/5 p-3">
-                  <p
-                    class="mb-2 text-[11px] font-medium uppercase tracking-[0.12em] text-green-600 dark:text-green-400"
-                  >
-                    After
-                  </p>
-                  {#if diffCompatibilitySummary(after)}
-                    <p class="mb-2 text-[11px] text-amber-700">
-                      {documentCompatibilitySurfaceTitle("diff")}: {diffCompatibilitySummary(after)}
-                    </p>
-                  {/if}
-                  <div
-                    class="editor-document rounded-md border bg-background p-3"
-                    use:enhanceMermaidHtml={renderRichValue(after)}
-                  >
-                    {@html renderRichValue(after)}
-                  </div>
-                </div>
-              </div>
-            {:else}
-              <div class="space-y-1 text-sm">
-                <div class="rounded bg-red-500/10 p-2 text-red-600 dark:text-red-400">
-                  <pre class="whitespace-pre-wrap font-mono text-xs">{formatDiffValue(
-                      before,
-                      key,
-                    )}</pre>
-                </div>
-                <div class="rounded bg-green-500/10 p-2 text-green-600 dark:text-green-400">
-                  <pre class="whitespace-pre-wrap font-mono text-xs">{formatDiffValue(
-                      after,
-                      key,
-                    )}</pre>
-                </div>
-              </div>
-            {/if}
-          </div>
-        {/each}
-        {#if hiddenDiffCount(diff.modified) > 0}
-          <div class="rounded-md border border-dashed p-3 text-xs text-muted-foreground">
-            {hiddenDiffCount(diff.modified)} changed field{hiddenDiffCount(diff.modified) === 1
-              ? ""
-              : "s"} not visible in the current schema are omitted from this diff view.
-          </div>
-        {/if}
-        {#each orderedDiffEntries(diff.added) as [key, value]}
-          <div class="rounded-md border border-green-500/20 p-3">
-            <p class="mb-1 text-xs font-medium text-green-600 dark:text-green-400">
-              + {fieldLabel(key)}
-            </p>
-            {#if fieldIsRich(key)}
-              {#if diffCompatibilitySummary(value)}
-                <p class="mb-2 text-[11px] text-amber-700">
-                  {documentCompatibilitySurfaceTitle("diff")}: {diffCompatibilitySummary(value)}
-                </p>
+              {:else}
+                <pre class="whitespace-pre-wrap font-mono text-xs line-through">{formatDiffValue(
+                    value,
+                    key,
+                  )}</pre>
               {/if}
-              <div
-                class="editor-document rounded-md border bg-background p-3"
-                use:enhanceMermaidHtml={renderRichValue(value)}
-              >
-                {@html renderRichValue(value)}
-              </div>
-            {:else}
-              <pre class="whitespace-pre-wrap font-mono text-xs">{formatDiffValue(value, key)}</pre>
-            {/if}
-          </div>
-        {/each}
-        {#if hiddenDiffCount(diff.added) > 0}
-          <div class="rounded-md border border-dashed p-3 text-xs text-muted-foreground">
-            {hiddenDiffCount(diff.added)} added field{hiddenDiffCount(diff.added) === 1 ? "" : "s"} not
-            visible in the current schema are omitted from this diff view.
-          </div>
-        {/if}
-        {#each orderedDiffEntries(diff.removed) as [key, value]}
-          <div class="rounded-md border border-red-500/20 p-3">
-            <p class="mb-1 text-xs font-medium text-red-600 dark:text-red-400">
-              - {fieldLabel(key)}
-            </p>
-            {#if fieldIsRich(key)}
-              {#if diffCompatibilitySummary(value)}
-                <p class="mb-2 text-[11px] text-amber-700">
-                  {documentCompatibilitySurfaceTitle("diff")}: {diffCompatibilitySummary(value)}
-                </p>
-              {/if}
-              <div
-                class="editor-document rounded-md border bg-background p-3"
-                use:enhanceMermaidHtml={renderRichValue(value)}
-              >
-                {@html renderRichValue(value)}
-              </div>
-            {:else}
-              <pre class="whitespace-pre-wrap font-mono text-xs line-through">{formatDiffValue(
-                  value,
-                  key,
-                )}</pre>
-            {/if}
-          </div>
-        {/each}
-        {#if hiddenDiffCount(diff.removed) > 0}
-          <div class="rounded-md border border-dashed p-3 text-xs text-muted-foreground">
-            {hiddenDiffCount(diff.removed)} removed field{hiddenDiffCount(diff.removed) === 1
-              ? ""
-              : "s"} not visible in the current schema are omitted from this diff view.
-          </div>
-        {/if}
-        {#if !diff.status && !diff.slug && !diff.locale && !diff.comment_mode && !diff.scheduled_at && !diff.published_at && orderedDiffEntries(diff.modified).length === 0 && orderedDiffEntries(diff.added).length === 0 && orderedDiffEntries(diff.removed).length === 0}
-          <p class="py-4 text-center text-sm text-muted-foreground">No differences found</p>
-        {/if}
-      </div>
-    {/if}
+            </div>
+          {/each}
+          {#if hiddenDiffCount(diff.removed) > 0}
+            <div class="rounded-md border border-dashed p-3 text-xs text-muted-foreground">
+              {hiddenDiffCount(diff.removed)} removed field{hiddenDiffCount(diff.removed) === 1
+                ? ""
+                : "s"} not visible in the current schema are omitted from this diff view.
+            </div>
+          {/if}
+          {#if !diff.status && !diff.slug && !diff.locale && !diff.comment_mode && !diff.scheduled_at && !diff.published_at && orderedDiffEntries(diff.modified).length === 0 && orderedDiffEntries(diff.added).length === 0 && orderedDiffEntries(diff.removed).length === 0}
+            <p class="py-4 text-center text-sm text-muted-foreground">No differences found</p>
+          {/if}
+        </div>
+      {/if}
+    </Dialog.Body>
   </Dialog.Content>
 </Dialog.Root>
 
@@ -1079,59 +1081,61 @@
   <AlertDialog.Content>
     <AlertDialog.Header>
       <AlertDialog.Title>
-        {restorePreview?.status === "published"
-          ? "Restore published snapshot?"
-          : `Restore version ${restoreVersion}?`}
+      {restorePreview?.status === "published"
+      ? "Restore published snapshot?"
+      : `Restore version ${restoreVersion}?`}
       </AlertDialog.Title>
-      <AlertDialog.Description>
-        {#if restorePreview?.status === "published"}
-          This will copy the live snapshot into a new draft revision. Publish separately to change
-          the live site.
-        {:else}
-          This will create a new draft revision from version {restoreVersion}. No data will be lost.
-        {/if}
-      </AlertDialog.Description>
     </AlertDialog.Header>
-    {#if restorePreview}
-      <div class="rounded-lg border bg-muted/20 p-3 text-xs">
-        <div class="grid gap-2 sm:grid-cols-2">
-          <div class="flex justify-between gap-3">
-            <span class="text-muted-foreground">Status</span>
-            <span>{restorePreview.status}</span>
-          </div>
-          <div class="flex justify-between gap-3">
-            <span class="text-muted-foreground">Locale</span>
-            <span>{restorePreview.locale}</span>
-          </div>
-          <div class="flex justify-between gap-3">
-            <span class="text-muted-foreground">Public comments</span>
-            <span>{restorePreview.comment_mode}</span>
-          </div>
-          <div class="flex justify-between gap-3">
-            <span class="text-muted-foreground">Scheduled</span>
-            <span>
-              {restorePreview.scheduled_at ? formatDate(restorePreview.scheduled_at) : "—"}
-            </span>
-          </div>
-          <div class="flex justify-between gap-3">
-            <span class="text-muted-foreground">Published</span>
-            <span>
-              {restorePreview.published_at ? formatDate(restorePreview.published_at) : "—"}
-            </span>
-          </div>
-        </div>
-        {#if versionCompatibilitySummary(restorePreview)}
-          <div
-            class="mt-3 rounded-md border border-amber-300/60 bg-amber-50 px-3 py-2 text-[11px] text-amber-950"
-          >
-            <p class="font-medium">{documentCompatibilitySurfaceTitle("restore")}</p>
-            <p class="mt-1 leading-5">
-              {versionCompatibilitySummary(restorePreview)}
-            </p>
-          </div>
-        {/if}
-      </div>
-    {/if}
+    <AlertDialog.Body>
+      <AlertDialog.Description>
+          {#if restorePreview?.status === "published"}
+            This will copy the live snapshot into a new draft revision. Publish separately to change
+            the live site.
+          {:else}
+            This will create a new draft revision from version {restoreVersion}. No data will be lost.
+          {/if}
+        </AlertDialog.Description>
+      {#if restorePreview}
+            <div class="rounded-lg border bg-muted/20 p-3 text-xs">
+              <div class="grid gap-2 sm:grid-cols-2">
+                <div class="flex justify-between gap-3">
+                  <span class="text-muted-foreground">Status</span>
+                  <span>{restorePreview.status}</span>
+                </div>
+                <div class="flex justify-between gap-3">
+                  <span class="text-muted-foreground">Locale</span>
+                  <span>{restorePreview.locale}</span>
+                </div>
+                <div class="flex justify-between gap-3">
+                  <span class="text-muted-foreground">Public comments</span>
+                  <span>{restorePreview.comment_mode}</span>
+                </div>
+                <div class="flex justify-between gap-3">
+                  <span class="text-muted-foreground">Scheduled</span>
+                  <span>
+                    {restorePreview.scheduled_at ? formatDate(restorePreview.scheduled_at) : "—"}
+                  </span>
+                </div>
+                <div class="flex justify-between gap-3">
+                  <span class="text-muted-foreground">Published</span>
+                  <span>
+                    {restorePreview.published_at ? formatDate(restorePreview.published_at) : "—"}
+                  </span>
+                </div>
+              </div>
+              {#if versionCompatibilitySummary(restorePreview)}
+                <div
+                  class="mt-3 rounded-md border border-amber-300/60 bg-amber-50 px-3 py-2 text-[11px] text-amber-950"
+                >
+                  <p class="font-medium">{documentCompatibilitySurfaceTitle("restore")}</p>
+                  <p class="mt-1 leading-5">
+                    {versionCompatibilitySummary(restorePreview)}
+                  </p>
+                </div>
+              {/if}
+            </div>
+          {/if}
+    </AlertDialog.Body>
     <AlertDialog.Footer>
       <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
       <AlertDialog.Action onclick={handleRestore} disabled={restoring}>

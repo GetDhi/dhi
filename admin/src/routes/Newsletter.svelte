@@ -613,17 +613,20 @@
       <Dialog.Title>Preview</Dialog.Title><Dialog.Description>
         {subject || "Untitled newsletter"}
       </Dialog.Description>
-    </Dialog.Header><iframe
-      title="Newsletter preview"
-      sandbox=""
-      referrerpolicy="no-referrer"
-      srcdoc={newsletterPreview(bodyHtml)}
-      class="h-96 w-full rounded-md border bg-white"
-    ></iframe>
-    <details>
-      <summary class="cursor-pointer text-sm font-medium">Plain-text version</summary>
-      <pre class="mt-2 whitespace-pre-wrap break-words text-sm">{plainText}</pre>
-    </details>
+    </Dialog.Header>
+    <Dialog.Body>
+      <iframe
+        title="Newsletter preview"
+        sandbox=""
+        referrerpolicy="no-referrer"
+        srcdoc={newsletterPreview(bodyHtml)}
+        class="h-96 w-full rounded-md border bg-white"
+      ></iframe>
+      <details>
+        <summary class="cursor-pointer text-sm font-medium">Plain-text version</summary>
+        <pre class="mt-2 whitespace-pre-wrap break-words text-sm">{plainText}</pre>
+      </details>
+    </Dialog.Body>
     <Dialog.Footer>
       <Button variant="outline" onclick={() => (showPreview = false)}>Close</Button>
     </Dialog.Footer>
@@ -642,85 +645,87 @@
         Replaces the subject and message with the published version.
       </Dialog.Description>
     </Dialog.Header>
-    <div class="space-y-3">
-      <Select.Root
-        type="single"
-        value={selectedCollection}
-        disabled={copyingEntry}
-        onValueChange={(value) => {
-          if (value) {
-            selectedCollection = value;
-            entryPage = 1;
-          }
-        }}
-      >
-        <Select.Trigger aria-label="Entry collection" class="w-full">
-          {app.collections.find((collection) => collection.name === selectedCollection)?.label ??
-            "Choose collection"}
-        </Select.Trigger><Select.Content>
-          {#each app.collections as collection}<Select.Item value={collection.name}>
-              {collection.label}
-            </Select.Item>{/each}
-        </Select.Content>
-      </Select.Root>
-      {#if selectedCollection}<Input
-          aria-label="Search published entries"
-          placeholder="Search entries..."
-          value={entrySearch}
+    <Dialog.Body>
+      <div class="space-y-3">
+        <Select.Root
+          type="single"
+          value={selectedCollection}
           disabled={copyingEntry}
-          oninput={(event) => {
-            entrySearch = event.currentTarget.value;
-            entryPage = 1;
+          onValueChange={(value) => {
+            if (value) {
+              selectedCollection = value;
+              entryPage = 1;
+            }
           }}
-        />{/if}
-      {#if entriesError}<p class="text-sm text-destructive" role="alert">{entriesError}</p>
-        <Button size="sm" variant="outline" onclick={() => loadEntries()} disabled={copyingEntry}>
-          Retry
-        </Button>{/if}
-      {#if entriesLoading || copyingEntry}<div
-          class="flex justify-center py-8"
-          role="status"
-          aria-label={copyingEntry ? "Copying published entry" : "Loading entries"}
         >
-          <Loader2 class="size-5 animate-spin text-muted-foreground" />
-        </div>
-      {:else if selectedCollection && !entriesError}
-        <div class="max-h-64 overflow-y-auto">
-          {#each entries as entry (entry.id)}<button
-              type="button"
-              class="block w-full rounded-md px-3 py-2 text-left text-sm hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              onclick={() => selectEntry(entry)}
-            >
-              {String(entry.data.title || entry.data.name || entry.slug || "Untitled entry")}
-            </button>{:else}<p class="py-8 text-center text-sm text-muted-foreground">
-              No published entries match.
-            </p>{/each}
-        </div>
-        <div class="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-          <span>{entryTotal} entries</span>{#if entryTotal > 20}<div
-              class="flex items-center gap-2"
-            >
-              <Button
-                size="icon-sm"
-                variant="outline"
-                aria-label="Previous entries"
-                disabled={entryPage <= 1}
-                onclick={() => entryPage--}
+          <Select.Trigger aria-label="Entry collection" class="w-full">
+            {app.collections.find((collection) => collection.name === selectedCollection)?.label ??
+              "Choose collection"}
+          </Select.Trigger><Select.Content>
+            {#each app.collections as collection}<Select.Item value={collection.name}>
+                {collection.label}
+              </Select.Item>{/each}
+          </Select.Content>
+        </Select.Root>
+        {#if selectedCollection}<Input
+            aria-label="Search published entries"
+            placeholder="Search entries..."
+            value={entrySearch}
+            disabled={copyingEntry}
+            oninput={(event) => {
+              entrySearch = event.currentTarget.value;
+              entryPage = 1;
+            }}
+          />{/if}
+        {#if entriesError}<p class="text-sm text-destructive" role="alert">{entriesError}</p>
+          <Button size="sm" variant="outline" onclick={() => loadEntries()} disabled={copyingEntry}>
+            Retry
+          </Button>{/if}
+        {#if entriesLoading || copyingEntry}<div
+            class="flex justify-center py-8"
+            role="status"
+            aria-label={copyingEntry ? "Copying published entry" : "Loading entries"}
+          >
+            <Loader2 class="size-5 animate-spin text-muted-foreground" />
+          </div>
+        {:else if selectedCollection && !entriesError}
+          <div >
+            {#each entries as entry (entry.id)}<button
+                type="button"
+                class="block w-full rounded-md px-3 py-2 text-left text-sm hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                onclick={() => selectEntry(entry)}
               >
-                <ChevronLeft class="size-4" />
-              </Button><span>{entryPage} / {Math.ceil(entryTotal / 20)}</span><Button
-                size="icon-sm"
-                variant="outline"
-                aria-label="Next entries"
-                disabled={entryPage * 20 >= entryTotal}
-                onclick={() => entryPage++}
+                {String(entry.data.title || entry.data.name || entry.slug || "Untitled entry")}
+              </button>{:else}<p class="py-8 text-center text-sm text-muted-foreground">
+                No published entries match.
+              </p>{/each}
+          </div>
+          <div class="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+            <span>{entryTotal} entries</span>{#if entryTotal > 20}<div
+                class="flex items-center gap-2"
               >
-                <ChevronRight class="size-4" />
-              </Button>
-            </div>{/if}
-        </div>
-      {/if}
-    </div>
+                <Button
+                  size="icon-sm"
+                  variant="outline"
+                  aria-label="Previous entries"
+                  disabled={entryPage <= 1}
+                  onclick={() => entryPage--}
+                >
+                  <ChevronLeft class="size-4" />
+                </Button><span>{entryPage} / {Math.ceil(entryTotal / 20)}</span><Button
+                  size="icon-sm"
+                  variant="outline"
+                  aria-label="Next entries"
+                  disabled={entryPage * 20 >= entryTotal}
+                  onclick={() => entryPage++}
+                >
+                  <ChevronRight class="size-4" />
+                </Button>
+              </div>{/if}
+          </div>
+        {/if}
+      </div>
+    </Dialog.Body>
     <Dialog.Footer>
       <Button variant="outline" disabled={copyingEntry} onclick={() => (showEntryPicker = false)}>
         Cancel
@@ -748,65 +753,67 @@
           : "Delivery details"}
       </Dialog.Description>
     </Dialog.Header>
-    {#if selectedIssue}
-      <Tabs.Root bind:value={detailView}>
-        <Tabs.List>
-          <Tabs.Trigger value="deliveries">Deliveries</Tabs.Trigger><Tabs.Trigger value="content">
-            Message
-          </Tabs.Trigger>
-        </Tabs.List>
-        <Tabs.Content value="deliveries" class="mt-4 space-y-3">
-          {#if deliveriesLoading}<div
-              class="flex justify-center py-10"
-              role="status"
-              aria-label="Loading deliveries"
-            >
-              <Loader2 class="size-5 animate-spin text-muted-foreground" />
-            </div>
-          {:else if deliveriesError}<p class="text-sm text-destructive" role="alert">
-              Delivery details could not be loaded.
-            </p>
-            <Button variant="outline" onclick={() => loadDeliveries()}>Retry</Button>
-          {:else}
-            {#if selectedIssue.sent_at}<p class="text-sm text-muted-foreground">
-                {selectedIssue.recipient_count} recipients · {selectedIssue.delivery.sent} sent · {selectedIssue
-                  .delivery.failed} failed
-              </p>{/if}
-            <div class="max-h-80 space-y-2 overflow-y-auto">
-              {#each issueDeliveries as delivery (delivery.id)}<div
-                  class="rounded-md border px-3 py-2"
-                >
-                  <div class="flex flex-wrap items-center justify-between gap-2">
-                    <p class="break-all text-sm font-medium">{delivery.email}</p>
-                    <Badge variant={delivery.status === "failed" ? "destructive" : "secondary"}>
-                      {delivery.status === "failed" ? "Failed" : "Sent"}
-                    </Badge>
-                  </div>
-                  {#if delivery.sent_at}<p class="mt-1 text-xs text-muted-foreground">
-                      {formatDateTime(delivery.sent_at)}
-                    </p>{/if}{#if delivery.error}<p
-                      class="mt-1 break-words text-xs text-destructive"
-                    >
-                      {delivery.error}
-                    </p>{/if}
-                </div>{:else}<p class="py-8 text-center text-sm text-muted-foreground">
-                  {issueState(selectedIssue) === "scheduled"
-                    ? "Deliveries will appear after the scheduled send."
-                    : "No delivery records."}
-                </p>{/each}
-            </div>
-          {/if}
-        </Tabs.Content><Tabs.Content value="content" class="mt-4">
-          <iframe
-            title="Saved newsletter message"
-            sandbox=""
-            referrerpolicy="no-referrer"
-            srcdoc={newsletterPreview(selectedIssue.body_html)}
-            class="h-80 w-full rounded-md border bg-white"
-          ></iframe>
-        </Tabs.Content>
-      </Tabs.Root>
-    {/if}<Dialog.Footer>
+    <Dialog.Body>
+      {#if selectedIssue}
+        <Tabs.Root bind:value={detailView}>
+          <Tabs.List>
+            <Tabs.Trigger value="deliveries">Deliveries</Tabs.Trigger><Tabs.Trigger value="content">
+              Message
+            </Tabs.Trigger>
+          </Tabs.List>
+          <Tabs.Content value="deliveries" class="mt-4 space-y-3">
+            {#if deliveriesLoading}<div
+                class="flex justify-center py-10"
+                role="status"
+                aria-label="Loading deliveries"
+              >
+                <Loader2 class="size-5 animate-spin text-muted-foreground" />
+              </div>
+            {:else if deliveriesError}<p class="text-sm text-destructive" role="alert">
+                Delivery details could not be loaded.
+              </p>
+              <Button variant="outline" onclick={() => loadDeliveries()}>Retry</Button>
+            {:else}
+              {#if selectedIssue.sent_at}<p class="text-sm text-muted-foreground">
+                  {selectedIssue.recipient_count} recipients · {selectedIssue.delivery.sent} sent · {selectedIssue
+                    .delivery.failed} failed
+                </p>{/if}
+              <div class="space-y-2">
+                {#each issueDeliveries as delivery (delivery.id)}<div
+                    class="rounded-md border px-3 py-2"
+                  >
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                      <p class="break-all text-sm font-medium">{delivery.email}</p>
+                      <Badge variant={delivery.status === "failed" ? "destructive" : "secondary"}>
+                        {delivery.status === "failed" ? "Failed" : "Sent"}
+                      </Badge>
+                    </div>
+                    {#if delivery.sent_at}<p class="mt-1 text-xs text-muted-foreground">
+                        {formatDateTime(delivery.sent_at)}
+                      </p>{/if}{#if delivery.error}<p
+                        class="mt-1 break-words text-xs text-destructive"
+                      >
+                        {delivery.error}
+                      </p>{/if}
+                  </div>{:else}<p class="py-8 text-center text-sm text-muted-foreground">
+                    {issueState(selectedIssue) === "scheduled"
+                      ? "Deliveries will appear after the scheduled send."
+                      : "No delivery records."}
+                  </p>{/each}
+              </div>
+            {/if}
+          </Tabs.Content><Tabs.Content value="content" class="mt-4">
+            <iframe
+              title="Saved newsletter message"
+              sandbox=""
+              referrerpolicy="no-referrer"
+              srcdoc={newsletterPreview(selectedIssue.body_html)}
+              class="h-80 w-full rounded-md border bg-white"
+            ></iframe>
+          </Tabs.Content>
+        </Tabs.Root>
+      {/if}
+    </Dialog.Body><Dialog.Footer>
       <Button
         variant="outline"
         onclick={() => {
@@ -829,17 +836,21 @@
   <AlertDialog.Content>
     <AlertDialog.Header>
       <AlertDialog.Title>
-        {sendMode === "scheduled" ? "Schedule newsletter?" : "Send newsletter now?"}
-      </AlertDialog.Title><AlertDialog.Description>
-        {#if sendMode === "scheduled"}“{subject}” will be sent on {scheduledDate
-            ? formatDateTime(scheduledDate)
-            : "the selected date"} ({regionalSettings().timezone}) to subscribers active at that
-          time.{:else}Send “{subject}” to all active subscribers. This cannot be undone.{/if}
-      </AlertDialog.Description>
+      {sendMode === "scheduled" ? "Schedule newsletter?" : "Send newsletter now?"}
+      </AlertDialog.Title>
     </AlertDialog.Header>
-    {#if sendError}<p class="text-sm text-destructive" role="alert">
-        {sendError}
-      </p>{/if}<AlertDialog.Footer>
+    <AlertDialog.Body>
+      <AlertDialog.Description>
+          {#if sendMode === "scheduled"}“{subject}” will be sent on {scheduledDate
+              ? formatDateTime(scheduledDate)
+              : "the selected date"} ({regionalSettings().timezone}) to subscribers active at that
+            time.{:else}Send “{subject}” to all active subscribers. This cannot be undone.{/if}
+        </AlertDialog.Description>
+      {#if sendError}<p class="text-sm text-destructive" role="alert">
+              {sendError}
+            </p>{/if}
+    </AlertDialog.Body>
+    <AlertDialog.Footer>
       <AlertDialog.Cancel disabled={sending}>Cancel</AlertDialog.Cancel><Button
         onclick={handleSend}
         disabled={sending}

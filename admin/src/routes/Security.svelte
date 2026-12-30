@@ -906,36 +906,37 @@
       </Dialog.Description>
     </Dialog.Header>
     <form
-      class="space-y-4"
       onsubmit={(event) => {
         event.preventDefault();
         void disableMFA();
       }}
     >
-      <fieldset disabled={disablingMFA} class="space-y-4">
-        <div class="space-y-2">
-          <label for="disable-password" class="block text-sm font-medium"> Current password </label><Input
-            id="disable-password"
-            type="password"
-            autocomplete="current-password"
-            bind:value={disablePassword}
-            required
-          />
-        </div>
-        <div class="space-y-2">
-          <label for="disable-code" class="block text-sm font-medium">
-            Authenticator or backup code
-          </label><Input
-            id="disable-code"
-            autocomplete="one-time-code"
-            bind:value={disableCode}
-            required
-          />
-        </div>
-      </fieldset>
-      {#if disableError}<p role="alert" class="text-sm text-destructive">
-          {disableError}
-        </p>{/if}
+      <Dialog.Body>
+        <fieldset disabled={disablingMFA} class="space-y-4">
+          <div class="space-y-2">
+            <label for="disable-password" class="block text-sm font-medium"> Current password </label><Input
+              id="disable-password"
+              type="password"
+              autocomplete="current-password"
+              bind:value={disablePassword}
+              required
+            />
+          </div>
+          <div class="space-y-2">
+            <label for="disable-code" class="block text-sm font-medium">
+              Authenticator or backup code
+            </label><Input
+              id="disable-code"
+              autocomplete="one-time-code"
+              bind:value={disableCode}
+              required
+            />
+          </div>
+        </fieldset>
+        {#if disableError}<p role="alert" class="text-sm text-destructive">
+            {disableError}
+          </p>{/if}
+      </Dialog.Body>
       <Dialog.Footer>
         <Button
           variant="outline"
@@ -975,85 +976,86 @@
     </Dialog.Header>
     {#if editingProvider}
       <form
-        class="min-w-0 space-y-4"
         onsubmit={(event) => {
           event.preventDefault();
           void saveProvider();
         }}
       >
-        <fieldset disabled={savingProvider} class="min-w-0 space-y-4">
-          <div class="flex items-center justify-between gap-3">
-            <label for="provider-enabled" class="block text-sm font-medium">
-              Enable provider
-            </label><Switch.Root id="provider-enabled" bind:checked={providerEnabled} />
-          </div>
-          <div class="space-y-2">
-            <label for="provider-client-id" class="block text-sm font-medium"> Client ID </label><Input
-              id="provider-client-id"
-              bind:value={providerClientID}
-              required={providerEnabled}
-            />
-          </div>
-          <div class="space-y-2">
-            <label for="provider-client-secret" class="block text-sm font-medium">
-              Client secret
-            </label><Input
-              id="provider-client-secret"
-              type="password"
-              autocomplete="new-password"
-              bind:value={providerClientSecret}
-              required={providerEnabled && !editingProvider.client_secret_set}
-            />{#if editingProvider.client_secret_set}<p class="text-xs text-muted-foreground">
-                A secret is stored. Leave blank to keep it.
-              </p>{/if}
-          </div>
-          {#if editingProvider.supports_oidc}
+        <Dialog.Body>
+          <fieldset disabled={savingProvider} class="min-w-0 space-y-4">
+            <div class="flex items-center justify-between gap-3">
+              <label for="provider-enabled" class="block text-sm font-medium">
+                Enable provider
+              </label><Switch.Root id="provider-enabled" bind:checked={providerEnabled} />
+            </div>
             <div class="space-y-2">
-              <label for="provider-issuer-url" class="block text-sm font-medium">
-                Issuer URL
-              </label><Input
-                id="provider-issuer-url"
-                type="url"
-                placeholder="https://identity.example.com"
-                bind:value={providerIssuerURL}
+              <label for="provider-client-id" class="block text-sm font-medium"> Client ID </label><Input
+                id="provider-client-id"
+                bind:value={providerClientID}
                 required={providerEnabled}
               />
             </div>
             <div class="space-y-2">
-              <label for="provider-discovery-url" class="block text-sm font-medium">
-                Discovery URL (optional)
+              <label for="provider-client-secret" class="block text-sm font-medium">
+                Client secret
               </label><Input
-                id="provider-discovery-url"
-                type="url"
-                bind:value={providerDiscoveryURL}
-              />
-              <p class="text-xs text-muted-foreground">
-                Defaults to the issuer’s /.well-known/openid-configuration endpoint.
-              </p>
+                id="provider-client-secret"
+                type="password"
+                autocomplete="new-password"
+                bind:value={providerClientSecret}
+                required={providerEnabled && !editingProvider.client_secret_set}
+              />{#if editingProvider.client_secret_set}<p class="text-xs text-muted-foreground">
+                  A secret is stored. Leave blank to keep it.
+                </p>{/if}
             </div>
-          {/if}
-        </fieldset>
-        <div class="min-w-0 space-y-2">
-          <div class="flex items-center justify-between gap-2">
-            <p class="text-sm font-medium">Callback URL</p>
-            <Button
-              variant="outline"
-              size="sm"
-              onclick={() => copyText(editingProvider!.callback_url, "Callback URL copied")}
-            >
-              Copy URL
-            </Button>
+            {#if editingProvider.supports_oidc}
+              <div class="space-y-2">
+                <label for="provider-issuer-url" class="block text-sm font-medium">
+                  Issuer URL
+                </label><Input
+                  id="provider-issuer-url"
+                  type="url"
+                  placeholder="https://identity.example.com"
+                  bind:value={providerIssuerURL}
+                  required={providerEnabled}
+                />
+              </div>
+              <div class="space-y-2">
+                <label for="provider-discovery-url" class="block text-sm font-medium">
+                  Discovery URL (optional)
+                </label><Input
+                  id="provider-discovery-url"
+                  type="url"
+                  bind:value={providerDiscoveryURL}
+                />
+                <p class="text-xs text-muted-foreground">
+                  Defaults to the issuer’s /.well-known/openid-configuration endpoint.
+                </p>
+              </div>
+            {/if}
+          </fieldset>
+          <div class="min-w-0 space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <p class="text-sm font-medium">Callback URL</p>
+              <Button
+                variant="outline"
+                size="sm"
+                onclick={() => copyText(editingProvider!.callback_url, "Callback URL copied")}
+              >
+                Copy URL
+              </Button>
+            </div>
+            <code class="block break-all rounded bg-muted p-3 text-xs">
+              {editingProvider.callback_url}
+            </code>
+            <p class="text-xs text-muted-foreground">
+              Register this URL in your provider’s application settings.
+            </p>
           </div>
-          <code class="block break-all rounded bg-muted p-3 text-xs">
-            {editingProvider.callback_url}
-          </code>
-          <p class="text-xs text-muted-foreground">
-            Register this URL in your provider’s application settings.
-          </p>
-        </div>
-        {#if providerError}<p role="alert" class="text-sm text-destructive">
-            {providerError}
-          </p>{/if}
+          {#if providerError}<p role="alert" class="text-sm text-destructive">
+              {providerError}
+            </p>{/if}
+        </Dialog.Body>
         <Dialog.Footer>
           <Button
             variant="outline"

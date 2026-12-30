@@ -1,3 +1,4 @@
+import Body from "./alert-dialog-body.svelte";
 import Root from "./alert-dialog.svelte";
 import Portal from "./alert-dialog-portal.svelte";
 import Trigger from "./alert-dialog-trigger.svelte";
@@ -12,6 +13,8 @@ import Description from "./alert-dialog-description.svelte";
 import Media from "./alert-dialog-media.svelte";
 
 export {
+	Body,
+	Body as AlertDialogBody,
 	Root,
 	Title,
 	Action,
